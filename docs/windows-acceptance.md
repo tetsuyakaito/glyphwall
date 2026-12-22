@@ -44,7 +44,7 @@ different commit. See current runs in [GitHub Actions](https://github.com/tetsuy
 
 ## Windows repeatable checks
 
-Start at the repository root. Follow the [Release builds](../README.md#build-and-test-on-windows)
+Start at the repository root. Follow the [Release builds](development.md#build-and-test-on-windows)
 including the package step. Keep that PowerShell environment. In a fresh shell dot-source
 `./packaging/env.ps1` once. Close any previous test daemon before running the diagnostics.
 
@@ -121,7 +121,7 @@ pwsh -NoProfile -File tests/installer.ps1 -Installer build-windows/Glyphfall-1.0
 
 The first test stops the test daemon. The second installs, opens the picker, reinstalls the same
 version and uninstalls. Both isolate settings. For the checks below install normally in the test
-account without `GF_TEST_HOME`. Use the [CLI status command](../README.md#windows-x64) between steps.
+account without `GF_TEST_HOME`. Use the [CLI status command](windows.md#windows-commands-and-files) between steps.
 
 - [ ] Apply a photo, then a video. Inspect the actual window hierarchy, PID, bounds and z-order.
   Record the Progman child layout or separate WorkerW layout. Icons must remain above the surface.
