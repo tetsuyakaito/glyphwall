@@ -4,6 +4,8 @@
 
 Turn a photo or a looping video into an ASCII wallpaper for **Windows and Linux**. The old image falls away in colored letters. The next one starts with large characters that sharpen into fine detail.
 
+Optional **Mouse Ripple** scatters nearby glyphs into an aspect-corrected shockwave as the cursor moves. It is off by default.
+
 **[Download the Windows 11 x64 preview](https://github.com/tetsuyakaito/glyphwall/releases/download/v1.0.2/Glyphfall-1.0.2-x64-Setup.exe)** (unsigned, primary monitor only) · [Windows quickstart](#windows-x64) · [Linux quickstart](#linux-quickstart) · [Picker guide](#shared-picker-workflow)
 
 [![The Glyphfall picker closes to reveal a blue katana. Falling characters switch to a samurai sword with drifting petals, then back to the blue katana.](docs/assets/windows-swords.webp)](https://github.com/tetsuyakaito/glyphwall/releases/download/v1.0.2/Glyphfall-1.0.2-Windows-Swords.mp4)
@@ -196,7 +198,7 @@ Windows and Linux share the same renderer and picker. A photo stops redrawing on
 
 *Two frames rendered by Glyphfall from the bundled samples at 1.45 s and 2.80 s.*
 
-1. **Open File** (Ctrl+O) or **Browse Folder** (Ctrl+Shift+O) selects a candidate. Thumbnails show the original media. **Settings** (Ctrl+,) opens the drawer. Escape closes it. With an active wallpaper, rendering edits apply live to the selected output or all outputs. A short delay groups rapid edits. Only the controls you change are sent to the active wallpaper, so changing the FPS cap does not reset its color, detail, or transition. Valid numbers apply as you type. Editing never selects the file you are browsing.
+1. **Open File** (Ctrl+O) or **Browse Folder** (Ctrl+Shift+O) selects a candidate. Thumbnails show the original media. **Settings** (Ctrl+,) opens the drawer. Escape closes it. With an active wallpaper, rendering edits apply live to the selected output or all outputs. A short delay groups rapid edits. Only the controls you change are sent to the active wallpaper, so changing the FPS cap does not reset its color, detail, or transition. Valid numbers apply as you type. The **Mouse Ripple** toggle and its **Radius** and **Strength** sliders update live. Editing never selects the file you are browsing.
 2. **Apply wallpaper** works immediately after choosing a readable file. **Preview** is optional. It renders locally, holds a still or plays three seconds of video after the transition, then freezes. Cancel stops the preview. Replay runs a completed preview again. An old preview is labeled stale when the selection changes.
 3. **Browse Folder** and apply any thumbnail to start from that wallpaper. With at least two supported files, the daemon shuffles the folder **every 2 minutes** by default. Each file plays once per round, and a new round starts with a different file. Change **Shuffle** in the playback row to another whole number of minutes. Set it to **0 (Off)** to keep manual navigation. **Open File** starts with automatic changes off.
 4. **Next** advances the active playlist. **Previous** retraces its playback history. After going back, Next goes forward through that history. With no active playlist, the arrows move the candidate selection in the open folder. An **Active** badge identifies the current wallpaper. **Start playlist from folder** starts at the first filename after confirmation.
@@ -235,6 +237,7 @@ When you're done, run `./build/glyphfall stop` or press Ctrl+C in the daemon ter
 g=./build/glyphfall
 "$g" set "$HOME/Pictures/dusk.jpg" --duration-ms 5000 --start-cols 80 --cols 200
 "$g" adjust --cols auto --max-cols 180
+"$g" adjust --mouse-ripple --ripple-radius 0.18 --ripple-strength 0.05
 "$g" set "$HOME/Videos/ocean.mp4" --fit contain --mono --fps 30
 "$g" set "$HOME/Pictures/mist.webp" --output eDP-1 --transition none
 "$g" playlist "$HOME/Wallpapers"
@@ -263,6 +266,8 @@ g=./build/glyphfall
 | `--max-cols` | Auto ceiling, 8–1024, default 200. Each output uses its pixel width divided by six, rounded and raised to at least 80, then limited by this ceiling. With defaults, 1920×1080 uses 200 columns and 960×600 uses 160. |
 | `--fit cover`, `--fit contain` | Center crop or letterbox, preserving the same composition at every level. |
 | `--mono`, `--color`, `--spaces`, `--no-spaces` | Use neutral ink or source colors. Spaces renders blank glyphs. Use `--no-spaces` to restore visible glyphs. |
+| `--mouse-ripple`, `--no-mouse-ripple` | Enable or disable the cursor shockwave. Default off. X11 and Windows track the cursor per output; Wayland uses surface pointer focus when available. |
+| `--ripple-radius`, `--ripple-strength` | Radius defaults to 0.14 and clamps to 0.04–0.45. Strength defaults to 0.035 and clamps to 0.005–0.12. |
 | `--fps`, `--seed` | Default cap 60, range 1–240. Steady playback follows source cadence up to the cap. Default seed 42, range 0–2147483647. |
 
 <details>

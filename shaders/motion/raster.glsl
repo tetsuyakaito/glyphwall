@@ -7,6 +7,12 @@ layout(location=2) uniform vec4 gridB;
 layout(location=3) uniform uint seed;
 layout(location=4) uniform float time;
 layout(location=5) uniform bool reverse;
+layout(location=9) uniform bool u_mouse_ripple;
+layout(location=10) uniform vec2 u_cursor_pos;
+layout(location=11) uniform float u_ripple_energy;
+layout(location=12) uniform float u_ripple_radius;
+layout(location=13) uniform float u_ripple_strength;
+layout(location=14) uniform float u_aspect_ratio;
 layout(binding=0) uniform sampler2D cellsA;
 layout(binding=1) uniform sampler2D atlasA;
 layout(binding=2) uniform sampler2D cellsB;
@@ -59,5 +65,20 @@ vec4 ink(sampler2D cells, sampler2D atlas, vec4 grid, vec2 p, bool cycle) {
     return vec4(value.rgb, a);
 }
 vec3 paper(vec4 letter) { return mix(bg, letter.rgb, letter.a); }
-vec3 first(vec2 p) { return paper(ink(cellsA, atlasA, gridA, p, false)); }
-vec3 second(vec2 p, bool cycle) { return paper(ink(cellsB, atlasB, gridB, p, cycle)); }
+vec2 ripplePixel(vec2 p) {
+    if (!u_mouse_ripple || u_ripple_energy <= 0.001) return p;
+    vec2 uv = p / size;
+    vec2 delta = uv - u_cursor_pos;
+    delta.x *= u_aspect_ratio;
+    float distance = length(delta);
+    if (distance >= u_ripple_radius) return p;
+    float envelope = 1.0 - smoothstep(u_ripple_radius * 0.72, u_ripple_radius, distance);
+    float phase = distance / u_ripple_radius * 12.0 - (1.0 - u_ripple_energy) * 10.0;
+    float amount = u_ripple_strength * u_ripple_energy * envelope * sin(phase);
+    vec2 direction = delta / max(distance, 0.00001);
+    uv -= direction * amount / vec2(u_aspect_ratio, 1.0);
+    vec2 edge = vec2(0.5) / size;
+    return clamp(uv, edge, vec2(1.0) - edge) * size;
+}
+vec3 first(vec2 p) { return paper(ink(cellsA, atlasA, gridA, ripplePixel(p), false)); }
+vec3 second(vec2 p, bool cycle) { return paper(ink(cellsB, atlasB, gridB, ripplePixel(p), cycle)); }

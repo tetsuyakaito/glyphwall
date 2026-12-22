@@ -14,10 +14,16 @@ inline Options controlOptions(const Json& packet) {
 inline Args controlArguments(const Options& options) {
     Args args{options.command};
     for (const auto& [k, v] : options.values.items()) {
+        if (k == "mouse-ripple") {
+            bool enabled = v.is_boolean() ? v.get<bool>() : v.get<std::string>() == "true";
+            args.push_back(enabled ? "--mouse-ripple" : "--no-mouse-ripple");
+            continue;
+        }
         args.push_back("--" + k);
         if (k != "json" && k != "mono" && k != "color" && k != "spaces" && k != "no-spaces" &&
-            k != "replay")
+            k != "replay" && k != "mouse-ripple" && k != "no-mouse-ripple") {
             args.push_back(v.get<std::string>());
+        }
     }
     for (const auto& file : options.paths)
         args.push_back(utf8(std::filesystem::absolute(pathFromUtf8(file))));

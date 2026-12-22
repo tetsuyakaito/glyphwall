@@ -1,5 +1,6 @@
 #pragma once
 #include <glyphfall/scene.hpp>
+#include <optional>
 namespace gf {
 struct Output {
     std::string name;
@@ -17,6 +18,7 @@ class Desktop {
     ~Desktop();
     std::string backend() const;
     std::vector<Output> outputs() const; // configured, ready if can draw
+    std::optional<std::array<float, 2>> cursor(const std::string& name) const;
     void
     begin(const std::string& name); // lazy create selected native window as needed, bind default FBO
     void present(const std::string& name); // publish the submitted frame, request callback

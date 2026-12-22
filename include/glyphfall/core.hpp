@@ -33,7 +33,13 @@ struct Settings {
     bool rtl = false, mono = false, contain = false, spaces = false;
     uint32_t seed = 42;
     int maxCols = 200; // ceiling for automatic detail only
+    bool mouseRipple = false;
+    double rippleRadius = 0.14, rippleStrength = 0.035;
     bool operator==(const Settings&) const = default;
+};
+struct RippleFrame {
+    std::array<float, 2> cursor{0.5f, 0.5f};
+    float energy = 0;
 };
 struct Glyph {
     float ink = 0, cx = 0, cy = 0;
@@ -79,6 +85,6 @@ class Motion {
     Motion(const Path& root);
     ~Motion();
     void draw(Grid old, Grid a, Grid b, Stage,
-              const Settings&); // bound framebuffer, viewport from a.size
+              const Settings&, RippleFrame = {}); // bound framebuffer, viewport from a.size
 };
 } // namespace gf

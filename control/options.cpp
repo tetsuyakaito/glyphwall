@@ -1,9 +1,19 @@
 #include <glyphfall/app.hpp>
 #include <charconv>
 #include <cmath>
+#include <algorithm>
 #include <set>
 #include <stdexcept>
 namespace gf {
+namespace {
+double clampedNumber(const std::string& value, double lo, double hi) {
+    double parsed{};
+    auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), parsed);
+    if (error != std::errc{} || end != value.data() + value.size() || !std::isfinite(parsed))
+        throw std::invalid_argument("Invalid number '" + value + "'");
+    return std::clamp(parsed, lo, hi);
+}
+} // namespace
 int integer(const std::string& s, int lo, int hi) {
     int v{};
     auto [p, e] = std::from_chars(s.data(), s.data() + s.size(), v);
@@ -27,7 +37,8 @@ Options::Options(const Args& a) {
         throw std::invalid_argument("Missing command");
     command = a[0];
     std::set<std::string> allowed,
-        flags = {"mono", "color", "spaces", "no-spaces", "replay", "json", "bench", "old-mono"};
+        flags = {"mono", "color", "spaces", "no-spaces", "mouse-ripple", "no-mouse-ripple",
+                 "replay", "json", "bench", "old-mono"};
 #ifdef _WIN32
     if (command == "daemon")
         flags.insert("restore");
@@ -37,7 +48,8 @@ Options::Options(const Args& a) {
     if (command == "capture" || command == "set" || command == "playlist" || command == "next" ||
         command == "prev" || command == "daemon" || command == "adjust")
         allowed = {"transition", "duration-ms", "start-cols", "cols",  "max-cols", "direction", "fps",
-                   "seed",       "fit",         "mono",       "color", "spaces",   "no-spaces"};
+                   "seed",       "fit",         "mono",       "color", "spaces",   "no-spaces",
+                   "mouse-ripple", "no-mouse-ripple", "ripple-radius", "ripple-strength"};
     if (command == "capture")
         allowed.insert({"from", "to", "dir", "size", "times", "seconds", "old-time", "old-cols",
                         "old-mono", "bench"});
@@ -85,6 +97,8 @@ Options::Options(const Args& a) {
         integer(get("interval-minutes"), 0, 525600);
     if (has("spaces") && has("no-spaces"))
         throw std::invalid_argument("Choose either --spaces or --no-spaces");
+    if (has("mouse-ripple") && has("no-mouse-ripple"))
+        throw std::invalid_argument("Choose either --mouse-ripple or --no-mouse-ripple");
     if (has("mono") && has("color"))
         throw std::invalid_argument("Choose either --mono or --color");
     if (paths.size() != size_t(command == "set" || command == "playlist"))
@@ -130,6 +144,14 @@ Settings parseSettings(const Json& data, Settings s) {
             s.fps = integer(value, 1, 240);
         else if (k == "seed")
             s.seed = integer(value, 0, 2147483647);
+        else if (k == "mouse-ripple")
+            s.mouseRipple = flag();
+        else if (k == "no-mouse-ripple")
+            s.mouseRipple = !flag();
+        else if (k == "ripple-radius")
+            s.rippleRadius = clampedNumber(value, 0.04, 0.45);
+        else if (k == "ripple-strength")
+            s.rippleStrength = clampedNumber(value, 0.005, 0.12);
         else if (k == "mono")
             s.mono = flag();
         else if (k == "color")
@@ -146,7 +168,8 @@ Settings parseConfig(const Json& config) {
         throw std::invalid_argument("Expected a JSON object");
     static const std::set<std::string> keys = {"transition", "direction", "duration-ms", "start-cols",
                                                "cols",       "fps",       "seed",        "fit",
-                                               "mono",       "spaces",    "max-cols"};
+                                               "mono",       "spaces",    "max-cols", "mouse-ripple",
+                                               "ripple-radius", "ripple-strength"};
     for (const auto& [k, v] : config.items()) {
         if (!keys.contains(k))
             throw std::invalid_argument("Unknown config key " + k);
@@ -167,7 +190,10 @@ Json serializeSettings(const Settings& s) {
                    {"start-cols", s.startCols},
                    {"max-cols", s.maxCols},
                    {"fps", s.fps},
-                   {"seed", s.seed}};
+                   {"seed", s.seed},
+                   {"mouse-ripple", s.mouseRipple},
+                   {"ripple-radius", s.rippleRadius},
+                   {"ripple-strength", s.rippleStrength}};
     if (s.cols)
         result["cols"] = s.cols;
     return result;

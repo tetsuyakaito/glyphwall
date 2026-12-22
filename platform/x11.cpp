@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include <glyphfall/ripple.hpp>
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/Xrandr.h>
@@ -21,6 +22,7 @@ struct ScreenWindow {
 };
 
 struct X11 final : Backend {
+    std::unique_ptr<Display, decltype(&XCloseDisplay)> displayHandle{nullptr, XCloseDisplay};
     Display* display = nullptr;
     Window root = 0;
     int randr = 0;
@@ -31,6 +33,7 @@ struct X11 final : Backend {
         display = XOpenDisplay(nullptr);
         if (!display)
             throw std::runtime_error("Cannot open X11 display. Check DISPLAY and XAUTHORITY");
+        displayHandle.reset(display);
         root = DefaultRootWindow(display);
         int event, error, major, minor;
         if (!XShapeQueryExtension(display, &event, &error) ||
@@ -57,8 +60,6 @@ struct X11 final : Backend {
         for (auto& [_, s] : screens)
             remove(s);
         terminate();
-        if (display)
-            XCloseDisplay(display);
     }
 
     void rescan() {
@@ -105,6 +106,22 @@ struct X11 final : Backend {
         for (auto& [name, s] : screens)
             result.push_back({name, s.area.size, true});
         return result;
+    }
+    std::optional<std::array<float, 2>> cursor(const std::string& name) const override {
+        auto it = screens.find(name);
+        if (it == screens.end())
+            return {};
+        int rootX = 0, rootY = 0, windowX = 0, windowY = 0;
+        Window rootReturn = 0, child = 0;
+        unsigned int mask = 0;
+        if (!XQueryPointer(display, root, &rootReturn, &child, &rootX, &rootY, &windowX, &windowY,
+                           &mask))
+            return {};
+        const auto& area = it->second.area;
+        if (rootX < area.x || rootY < area.y || rootX >= area.x + area.size.w ||
+            rootY >= area.y + area.size.h)
+            return {};
+        return normalizeCursor(rootX, rootY, area.x, area.y, area.size);
     }
 
     void create(ScreenWindow& s) {

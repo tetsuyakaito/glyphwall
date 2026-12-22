@@ -2,6 +2,7 @@
 #include <glyphfall/platform.hpp>
 #include <epoxy/egl.h>
 #include <epoxy/gl.h>
+#include <optional>
 #include <stdexcept>
 
 namespace gf::native {
@@ -17,6 +18,7 @@ struct Backend {
     void terminate();
     virtual ~Backend() = default;
     virtual std::vector<Output> outputs() const = 0;
+    virtual std::optional<std::array<float, 2>> cursor(const std::string&) const = 0;
     virtual void begin(const std::string&) = 0;
     virtual void present(const std::string&) = 0;
     virtual void dispatch(int fd, int ms) = 0;

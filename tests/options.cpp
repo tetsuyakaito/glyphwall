@@ -1,4 +1,4 @@
-#include <glyphfall/app.hpp>
+#include <glyphfall/control.hpp>
 #include <cassert>
 #include <stdexcept>
 int main() {
@@ -21,10 +21,28 @@ int main() {
     assert(gf::stage(5, s, {2560, 1600}).a == 427);
     assert(gf::parseConfig(gf::serializeSettings(base)) == base);
     assert(!gf::serializeSettings(s).contains("cols"));
+    assert(!base.mouseRipple && base.rippleRadius == 0.14 && base.rippleStrength == 0.035);
+    auto ripple = gf::Options({"adjust", "--mouse-ripple", "--ripple-radius", "0.01",
+                               "--ripple-strength", "0.5"});
+    auto rippleSettings = gf::parseSettings(ripple.values);
+    assert(rippleSettings.mouseRipple && rippleSettings.rippleRadius == 0.04 &&
+           rippleSettings.rippleStrength == 0.12);
+    assert(gf::parseSettings(gf::Options({"adjust", "--no-mouse-ripple", "--ripple-radius", "-1"})
+                                 .values)
+               .rippleRadius == 0.04);
+    auto roundTrip =
+        gf::controlOptions(gf::Json{{"version", 1}, {"args", gf::controlArguments(ripple)}});
+    assert(gf::parseSettings(roundTrip.values) == rippleSettings);
+    auto off = gf::Options({"adjust", "--no-mouse-ripple"});
+    auto offRoundTrip =
+        gf::controlOptions(gf::Json{{"version", 1}, {"args", gf::controlArguments(off)}});
+    assert(!gf::parseSettings(offRoundTrip.values).mouseRipple);
+    assert(gf::parseConfig(gf::serializeSettings(rippleSettings)) == rippleSettings);
     for (gf::Args invalid : std::vector<gf::Args>{{"set", "p", "--cols", "0"},
                                                   {"adjust", "--max-cols", "7"},
                                                   {"adjust", "--max-cols", "1025"},
                                                   {"adjust", "path"},
+                                                  {"adjust", "--mouse-ripple", "--no-mouse-ripple"},
                                                   {"rotation"},
                                                   {"rotation", "--interval-minutes", "-1"},
                                                   {"playlist", "p", "--interval-minutes", "1.5"},

@@ -227,6 +227,49 @@ Rectangle {
                 currentIndex: panel.config.mono ? 1 : 0
                 onActivated: picker.edit("mono", !!currentIndex)
             }
+            Label { text: "Mouse Ripple" }
+            Toggle {
+                objectName: "mouseRipple"
+                text: "Scatter nearby glyphs with the cursor"
+                checked: panel.config["mouse-ripple"]
+                onClicked: picker.edit("mouse-ripple", checked)
+                ToolTip.visible: hovered
+                ToolTip.text: "Cursor movement creates a short-lived radial shockwave."
+            }
+            Label {
+                text: "Ripple radius · " + Number(panel.config["ripple-radius"]).toFixed(2)
+                opacity: radiusSlider.enabled ? 1 : 0.5
+            }
+            Slider {
+                id: radiusSlider
+                objectName: "rippleRadius"
+                Layout.fillWidth: true
+                from: 0.04
+                to: 0.45
+                stepSize: 0.01
+                value: panel.config["ripple-radius"]
+                enabled: panel.config["mouse-ripple"]
+                onMoved: picker.edit("ripple-radius", Number(value.toFixed(2)))
+                onActiveFocusChanged: if (activeFocus) panel.reveal(this)
+                Accessible.name: "Mouse Ripple radius"
+            }
+            Label {
+                text: "Ripple strength · " + Number(panel.config["ripple-strength"]).toFixed(3)
+                opacity: strengthSlider.enabled ? 1 : 0.5
+            }
+            Slider {
+                id: strengthSlider
+                objectName: "rippleStrength"
+                Layout.fillWidth: true
+                from: 0.005
+                to: 0.12
+                stepSize: 0.005
+                value: panel.config["ripple-strength"]
+                enabled: panel.config["mouse-ripple"]
+                onMoved: picker.edit("ripple-strength", Number(value.toFixed(3)))
+                onActiveFocusChanged: if (activeFocus) panel.reveal(this)
+                Accessible.name: "Mouse Ripple strength"
+            }
             ActionButton {
                 id: advanced
                 objectName: "advanced"

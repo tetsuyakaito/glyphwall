@@ -15,6 +15,7 @@
 #include <set>
 #include <chrono>
 #include <glyphfall/policy.hpp>
+#include <glyphfall/ripple.hpp>
 #ifdef _WIN32
 #include <glyphfall/tray.hpp>
 #include <windows.h>
@@ -78,6 +79,9 @@ struct Screen {
     double fps = 0, presentMs = 0;
     bool dirty = false;
     Picture picture;
+    RippleTracker ripple;
+    RippleFrame rippleFrame;
+    Time rippleDue{};
 };
 struct Playlist {
     Path directory;
@@ -266,6 +270,7 @@ class Engine {
         return {{"outputs", states},
                 {"explicit_overrides", true},
                 {"live_settings", true},
+                {"mouse_ripple", true},
                 {"backend", display.backend()},
                 {"gpu", (const char*)glGetString(GL_RENDERER)},
                 {"paused", paused},
@@ -719,6 +724,29 @@ class Engine {
         applyPolicy();
         auto outputs = display.outputs();
         updateOutputs(outputs);
+        bool pollCursor = false;
+        const double cursorTime = seconds(Time{}, Clock::now());
+        for (const auto& output : outputs) {
+            auto& screen = screens.at(output.name);
+            if (!screen.source)
+                continue;
+            if (!screen.source->settings.mouseRipple) {
+                if (screen.rippleFrame.energy > 0) {
+                    screen.dirty = true;
+                }
+                screen.ripple.reset();
+                screen.rippleFrame = {};
+                continue;
+            }
+            pollCursor = true;
+            const auto before = screen.rippleFrame;
+            screen.rippleFrame = screen.ripple.update(
+                display.cursor(output.name), cursorTime,
+                double(screen.size.w) / screen.size.h);
+            if (before.cursor != screen.rippleFrame.cursor ||
+                (before.energy > 0.001f) != (screen.rippleFrame.energy > 0.001f))
+                screen.dirty = true;
+        }
 #ifdef _WIN32
         if (tray) {
             if (auto action = tray->takeCommand(); !action.empty())
@@ -764,9 +792,12 @@ class Engine {
             auto& scene = *s.scene;
             auto& stream = *play.stream;
             bool done = scene.state.t >= 2.8;
-            if (!s.dirty && (paused || (done && stream.still())))
+            const bool rippleActive =
+                play.settings.mouseRipple && s.rippleFrame.energy > 0.001f;
+            if (!s.dirty && ((paused && !rippleActive) || (done && stream.still() && !rippleActive)))
                 continue;
-            if (s.due <= stamp || s.dirty) {
+            const bool due = paused && rippleActive ? Clock::now() >= s.rippleDue : s.due <= stamp;
+            if (due || s.dirty) {
                 auto elapsed = (s.dirty && scene.settings.effect != Effect::None &&
                                 seconds(play.origin, stamp) < .002)
                                    ? 0.
@@ -776,7 +807,7 @@ class Engine {
                     lastError = error;
                     continue;
                 }
-                bool update = s.dirty || !done || frame != s.picture;
+                bool update = s.dirty || !done || frame != s.picture || rippleActive;
                 double hz = play.settings.fps;
                 if (decision.fpsCap)
                     hz = std::min(hz, double(decision.fpsCap));
@@ -787,7 +818,8 @@ class Engine {
                     auto dispatch = Clock::now();
                     display.begin(o.name);
                     auto animationTime = std::max(0., seconds(s.transitionOrigin, stamp));
-                    scene.draw(frame, s.dirty && animationTime < .002 ? 0. : animationTime);
+                    scene.draw(frame, s.dirty && animationTime < .002 ? 0. : animationTime,
+                               s.rippleFrame);
                     display.submit(*scene.front);
                     auto start = Clock::now();
                     display.present(o.name);
@@ -807,17 +839,29 @@ class Engine {
                     s.shown = stamp;
                     s.frames++;
                     s.picture = frame;
+                    if (rippleActive)
+                        s.rippleDue = Clock::now() + std::chrono::duration_cast<Clock::duration>(
+                                                        std::chrono::duration<double>(period));
                 }
                 if (s.dirty)
                     s.due = stamp;
-                int skipped = std::max(0, int(seconds(s.due, stamp) / period));
-                s.late += skipped;
-                s.due = after(s.due, (1 + skipped) * period);
+                if (!paused) {
+                    int skipped = std::max(0, int(seconds(s.due, stamp) / period));
+                    s.late += skipped;
+                    s.due = after(s.due, (1 + skipped) * period);
+                }
                 s.dirty = false;
             }
             if (!paused && !(scene.state.t >= 2.8 && stream.still()))
                 delay = std::min(delay, std::max(0, int(std::ceil(seconds(now(), s.due) * 1000))));
+            else if (rippleActive) {
+                Time reference = paused ? Clock::now() : now();
+                Time next = paused ? s.rippleDue : s.due;
+                delay = std::min(delay, std::max(0, int(std::ceil(seconds(reference, next) * 1000))));
+            }
         }
+        if (pollCursor)
+            delay = std::min(delay, 16);
         return delay;
     }
 };

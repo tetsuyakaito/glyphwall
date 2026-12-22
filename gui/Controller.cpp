@@ -111,10 +111,16 @@ struct Selection {
     Geometry geometry;
     Settings settings;
     static Args withSettings(Args a, const QString& target, const Settings& settings,
-                             bool supportsMax = true, const std::set<std::string>* only = nullptr) {
+                             bool supportsMax = true, bool supportsRipple = true,
+                             const std::set<std::string>* only = nullptr) {
         auto map = serializeSettings(settings);
         if (!supportsMax)
             map.erase("max-cols");
+        if (!supportsRipple) {
+            map.erase("mouse-ripple");
+            map.erase("ripple-radius");
+            map.erase("ripple-strength");
+        }
         if (!target.isEmpty())
             a.insert(a.end(), {"--output", target.toStdString()});
         if (!settings.cols && (!only || only->contains("cols")))
@@ -126,6 +132,8 @@ struct Selection {
                 a.push_back(settings.mono ? "--mono" : "--color");
             else if (k == "spaces")
                 a.push_back(settings.spaces ? "--spaces" : "--no-spaces");
+            else if (k == "mouse-ripple")
+                a.push_back(settings.mouseRipple ? "--mouse-ripple" : "--no-mouse-ripple");
             else
                 a.insert(a.end(), {"--" + k, v.is_string() ? v.get<std::string>() : v.dump()});
         }
@@ -152,7 +160,7 @@ struct Controller::Impl {
     Preview renderer;
     QTimer ticker, editTimer;
     Settings options;
-    bool liveSupported = false, updating = false;
+    bool liveSupported = false, rippleSupported = false, updating = false;
     quint64 editId = 0;
     std::set<std::string> pendingEdits;
     int minutes = 2, applyMinutes = 2, count = 0;
@@ -251,7 +259,7 @@ struct Controller::Impl {
     bool update(Reply& r) {
         Geometry next;
         QMap<QString, Json> states;
-        bool canOverride = false, isPaused = false;
+        bool canOverride = false, canRipple = false, isPaused = false;
         const auto before = q->activePath();
         int nextCount = 0, interval = 0;
         if (r.error.isEmpty()) {
@@ -272,6 +280,7 @@ struct Controller::Impl {
                 }
                 canOverride = r.data.value("explicit_overrides", false);
                 liveSupported = r.data.value("live_settings", false);
+                canRipple = r.data.value("mouse_ripple", false);
                 isPaused = r.data.value("manual_paused", r.data.value("paused", false));
                 reason = str(r.data.value("reason", std::string{}));
                 hostError = str(r.data.value("host_error", std::string{}));
@@ -292,6 +301,7 @@ struct Controller::Impl {
         if (count > 1 && !busy)
             minutes = interval;
         compatible = connected && canOverride;
+        rippleSupported = connected && canRipple;
         paused = connected && isPaused;
         live = connected ? states : QMap<QString, Json>{};
         screens = connected ? next : localOutputs();
@@ -330,6 +340,11 @@ struct Controller::Impl {
     void queueEdit(const std::string& key) {
         if (!hasWallpaper() || !liveSupported)
             return;
+        if (!rippleSupported &&
+            (key == "mouse-ripple" || key == "ripple-radius" || key == "ripple-strength")) {
+            liveNote = "Restart daemon for Mouse Ripple";
+            return;
+        }
         ++editId;
         pendingEdits.insert(key);
         liveNote = "Updating wallpaper…";
@@ -348,7 +363,8 @@ struct Controller::Impl {
         updating = true;
         // Apply uses the whole picker profile; live edits must leave each output's
         // other settings alone, even when those differ from the picker defaults.
-        auto args = Selection::withSettings({"adjust"}, target, options, true, &pendingEdits);
+        auto args = Selection::withSettings({"adjust"}, target, options, true, rippleSupported,
+                                            &pendingEdits);
         pendingEdits.clear();
         transmit(std::move(args), [this, id = editId](Reply reply) {
             updating = false;
@@ -456,8 +472,12 @@ struct Controller::Impl {
                 finish("Restart the matching daemon to use Max columns, or choose fixed columns.", true);
                 return;
             }
+            if (!rippleSupported && request->settings.mouseRipple) {
+                finish("Restart the matching daemon to use Mouse Ripple.", true);
+                return;
+            }
             auto args = Selection::withSettings({"set", request->source.toStdString()}, request->target,
-                                                request->settings, liveSupported);
+                                                request->settings, liveSupported, rippleSupported);
             if (rotationSupported)
                 args.insert(args.end(), {"--interval-minutes", std::to_string(applyMinutes)});
             sendCommand(std::move(args));
@@ -738,7 +758,8 @@ void Controller::playlist(QString folder) {
     Args args{"playlist", QFileInfo(folder).absoluteFilePath().toStdString()};
     if (d->rotationSupported) {
         args.insert(args.end(), {"--interval-minutes", std::to_string(d->minutes)});
-        args = Selection::withSettings(std::move(args), d->target, d->options);
+        args = Selection::withSettings(std::move(args), d->target, d->options, true,
+                                       d->rippleSupported);
     }
     d->sendCommand(std::move(args));
 }

@@ -103,7 +103,7 @@ struct Motion::Impl {
         glTexSubImage1D(GL_TEXTURE_1D, 0, 0, count, GL_RGBA, GL_FLOAT, strands.data());
     }
 
-    void draw(Grid old, Grid a, Grid b, const Stage& st, const Settings& s) {
+    void draw(Grid old, Grid a, Grid b, const Stage& st, const Settings& s, RippleFrame ripple) {
         const Size size = a.size;
         const bool changing = s.durationMs > 0 && s.effect != Effect::None;
         const bool reveal = changing && st.t > 0 && st.t < 1.25;
@@ -143,6 +143,12 @@ struct Motion::Impl {
             bindGrid(0, changing && st.t <= 0 ? old : a);
         }
         glUniform2f(0, size.w, size.h);
+        glUniform1i(9, s.mouseRipple);
+        glUniform2f(10, ripple.cursor[0], ripple.cursor[1]);
+        glUniform1f(11, ripple.energy);
+        glUniform1f(12, float(s.rippleRadius));
+        glUniform1f(13, float(s.rippleStrength));
+        glUniform1f(14, float(size.w) / size.h);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         glBindVertexArray(0);
         glUseProgram(0);
@@ -153,7 +159,7 @@ struct Motion::Impl {
 Motion::Motion(const Path& root) : p(std::make_unique<Impl>(root / "shaders" / "motion")) {
 }
 Motion::~Motion() = default;
-void Motion::draw(Grid old, Grid a, Grid b, Stage st, const Settings& s) {
-    p->draw(old, a, b, st, s);
+void Motion::draw(Grid old, Grid a, Grid b, Stage st, const Settings& s, RippleFrame ripple) {
+    p->draw(old, a, b, st, s, ripple);
 }
 } // namespace gf

@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include <glyphfall/ripple.hpp>
 #include <wayland-client.h>
 #include <wayland-egl.h>
 #include "viewporter-client-protocol.h"
@@ -9,7 +10,9 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <array>
 #include <map>
+#include <optional>
 #include <poll.h>
 #include <string_view>
 
@@ -25,6 +28,7 @@ struct Monitor {
     EGLSurface target = EGL_NO_SURFACE;
     std::string name;
     Size mode{0, 0}, logical{0, 0}, size{0, 0};
+    std::optional<std::array<float, 2>> cursor;
     int scale = 1, transform = 0;
     bool dirty = true, configured = false, closed = false, announced = false;
 
@@ -135,9 +139,56 @@ struct Wayland final : Backend {
     wl_display* display = nullptr;
     wl_registry* registry = nullptr;
     wl_compositor* compositor = nullptr;
+    wl_seat* seat = nullptr;
+    wl_pointer* pointer = nullptr;
+    wl_surface* pointerSurface = nullptr;
+    uint32_t seatName = 0;
     zwlr_layer_shell_v1* shell = nullptr;
     wp_viewporter* views = nullptr;
     std::map<uint32_t, Monitor> monitors;
+    static void setPointer(Wayland& self, wl_surface* surface, double x, double y) {
+        for (auto& [_, monitor] : self.monitors) {
+            if (monitor.surface == surface && monitor.logical.w > 0 && monitor.logical.h > 0) {
+                monitor.cursor =
+                    normalizeCursor(x, y, 0, 0, {monitor.logical.w, monitor.logical.h});
+                return;
+            }
+        }
+    }
+    static constexpr wl_pointer_listener pointerEvents{
+        [](void* data, wl_pointer*, uint32_t, wl_surface* surface, wl_fixed_t x, wl_fixed_t y) {
+            auto& self = *static_cast<Wayland*>(data);
+            self.pointerSurface = surface;
+            setPointer(self, surface, wl_fixed_to_double(x), wl_fixed_to_double(y));
+        },
+        [](void* data, wl_pointer*, uint32_t, wl_surface* surface) {
+            auto& self = *static_cast<Wayland*>(data);
+            if (self.pointerSurface == surface)
+                self.pointerSurface = nullptr;
+            for (auto& [_, monitor] : self.monitors)
+                if (monitor.surface == surface)
+                    monitor.cursor.reset();
+        },
+        [](void* data, wl_pointer*, wl_fixed_t x, wl_fixed_t y) {
+            auto& self = *static_cast<Wayland*>(data);
+            if (self.pointerSurface)
+                setPointer(self, self.pointerSurface, wl_fixed_to_double(x), wl_fixed_to_double(y));
+        }};
+    static constexpr wl_seat_listener seatEvents{
+        [](void* data, wl_seat* seat, uint32_t capabilities) {
+            auto& self = *static_cast<Wayland*>(data);
+            if ((capabilities & WL_SEAT_CAPABILITY_POINTER) && !self.pointer) {
+                self.pointer = wl_seat_get_pointer(seat);
+                wl_pointer_add_listener(self.pointer, &pointerEvents, &self);
+            } else if (!(capabilities & WL_SEAT_CAPABILITY_POINTER) && self.pointer) {
+                wl_pointer_destroy(self.pointer);
+                self.pointer = nullptr;
+                self.pointerSurface = nullptr;
+                for (auto& [_, monitor] : self.monitors)
+                    monitor.cursor.reset();
+            }
+        },
+        [](void*, wl_seat*, const char*) {}};
     static constexpr wl_registry_listener globals{
         [](void* data, wl_registry* r, uint32_t id, const char* type, uint32_t version) {
             auto& self = *static_cast<Wayland*>(data);
@@ -151,7 +202,12 @@ struct Wayland final : Backend {
             else if (t == "wp_viewporter")
                 self.views =
                     static_cast<wp_viewporter*>(wl_registry_bind(r, id, &wp_viewporter_interface, 1));
-            else if (t == "wl_output") {
+            else if (t == "wl_seat") {
+                self.seatName = id;
+                self.seat = static_cast<wl_seat*>(
+                    wl_registry_bind(r, id, &wl_seat_interface, std::min(version, 7u)));
+                wl_seat_add_listener(self.seat, &seatEvents, &self);
+            } else if (t == "wl_output") {
                 auto& m = self.monitors[id];
                 m.output = static_cast<wl_output*>(
                     wl_registry_bind(r, id, &wl_output_interface, std::min(version, 4u)));
@@ -161,7 +217,18 @@ struct Wayland final : Backend {
             }
         },
         [](void* data, wl_registry*, uint32_t id) {
-            auto& list = static_cast<Wayland*>(data)->monitors;
+            auto& self = *static_cast<Wayland*>(data);
+            if (id == self.seatName) {
+                if (self.pointer)
+                    wl_pointer_destroy(self.pointer);
+                if (self.seat)
+                    wl_seat_destroy(self.seat);
+                self.pointer = nullptr;
+                self.seat = nullptr;
+                self.pointerSurface = nullptr;
+                self.seatName = 0;
+            }
+            auto& list = self.monitors;
             auto it = list.find(id);
             if (it != list.end())
                 it->second.closed = true;
@@ -188,6 +255,10 @@ struct Wayland final : Backend {
         for (auto& [_, m] : monitors)
             m.destroy(*this);
         terminate();
+        if (pointer)
+            wl_pointer_destroy(pointer);
+        if (seat)
+            wl_seat_destroy(seat);
         if (views)
             wp_viewporter_destroy(views);
         if (shell) {
@@ -232,6 +303,12 @@ struct Wayland final : Backend {
             if (m.announced && m.configured)
                 result.push_back({m.name, m.size, !m.frame});
         return result;
+    }
+    std::optional<std::array<float, 2>> cursor(const std::string& name) const override {
+        for (const auto& [_, monitor] : monitors)
+            if (monitor.name == name)
+                return monitor.cursor;
+        return {};
     }
     Monitor& find(const std::string& name) {
         for (auto& [_, m] : monitors)

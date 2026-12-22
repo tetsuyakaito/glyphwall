@@ -39,6 +39,8 @@ Settings
   --transition fall|wipe|none   --direction left-to-right|right-to-left
   --duration-ms 5000            --start-cols 80    --cols auto|N (8..1024)
   --fit cover|contain           --mono | --color   --spaces | --no-spaces
+  --mouse-ripple | --no-mouse-ripple (default off)
+  --ripple-radius 0.14 (0.04..0.45)  --ripple-strength 0.035 (0.005..0.12)
   --max-cols 200 (8..1024, Auto only)
   --fps 60 (1..240)             --seed 42
 Use absolute or relative local paths. Quote paths containing spaces.

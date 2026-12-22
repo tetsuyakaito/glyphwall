@@ -91,7 +91,7 @@ void Scene::handoff(std::unique_ptr<Renderer> next, Settings s) {
     active = std::move(next);
     last = {};
 }
-void Scene::draw(Picture pic, double time) {
+void Scene::draw(Picture pic, double time, RippleFrame ripple) {
     state = stage(time, settings, size);
     if (state.t >= 1.25) {
         old = {};
@@ -103,7 +103,7 @@ void Scene::draw(Picture pic, double time) {
     auto a = active->analyze(size, state.a, settings);
     auto b = state.b == state.a ? a : active->analyze(size, state.b, settings);
     front->bind();
-    motion.draw(old, a, b, state, settings);
+    motion.draw(old, a, b, state, settings, ripple);
     first = a;
     last = b;
     checkGL("draw");

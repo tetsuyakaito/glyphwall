@@ -26,7 +26,7 @@ struct Scene {
     Scene(Path root, Motion& motion, Size size);
     std::unique_ptr<Renderer> prepare(Picture, Settings);
     void handoff(std::unique_ptr<Renderer>, Settings);
-    void draw(Picture, double);
+    void draw(Picture, double, RippleFrame = {});
 };
 void checkGL(const char*);
 } // namespace gf

@@ -108,6 +108,9 @@ std::string Desktop::backend() const {
 std::vector<Output> Desktop::outputs() const {
     return p->backend->outputs();
 }
+std::optional<std::array<float, 2>> Desktop::cursor(const std::string& name) const {
+    return p->backend->cursor(name);
+}
 void Desktop::begin(const std::string& name) {
     p->backend->begin(name);
 }

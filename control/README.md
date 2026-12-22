@@ -14,6 +14,12 @@ The status field `explicit_overrides: true` advertises support for `--cols auto`
 
 The `live_settings: true` capability advertises `adjust` and `--max-cols`. For example, `{"version":1,"args":["adjust","--cols","auto","--max-cols","200"]}` updates active wallpapers without opening a file. An optional `--output NAME` scopes the operation. Each affected output keeps its media clock, selection ID and unspecified settings. Fixed `--cols N` takes precedence over the Auto cap. Live edits do not modify the playlist, stored defaults or pause state.
 
+The `mouse_ripple: true` status capability advertises Mouse Ripple support. Mouse Ripple is a live
+setting: `adjust --mouse-ripple` enables it and
+`adjust --no-mouse-ripple` disables it. `--ripple-radius` and `--ripple-strength` can be included
+in the same request; their values are clamped to 0.04–0.45 and 0.005–0.12 respectively. Active
+outputs report these options in their serialized `settings`.
+
 ## Folder rotation
 
 The `interval_minutes` status field indicates support for timed folder playback. Status includes `playlist_active`, `playlist_count`, `playlist_output` and `playlist_index` (zero-based index in the sorted source list). `set FILE --interval-minutes 2` selects FILE and shuffles its parent directory. `playlist DIRECTORY` starts at the first supported file and defaults to two minutes. The timer runs in the daemon. A folder with just one item stays on that item.

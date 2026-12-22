@@ -1,5 +1,6 @@
 #include <glyphfall/platform.hpp>
 #include "wgl.hpp"
+#include <glyphfall/ripple.hpp>
 #include <algorithm>
 #include <chrono>
 #include <csignal>
@@ -348,6 +349,12 @@ std::string Desktop::backend() const {
 std::vector<Output> Desktop::outputs() const {
     p->refresh();
     return {{primary, p->size, !p->requested || (p->window && !IsIconic(p->window))}};
+}
+std::optional<std::array<float, 2>> Desktop::cursor(const std::string&) const {
+    POINT point{};
+    if (!GetCursorPos(&point) || !PtInRect(&p->bounds, point))
+        return {};
+    return normalizeCursor(point.x, point.y, p->bounds.left, p->bounds.top, p->size);
 }
 void Desktop::begin(const std::string&) {
     if (!p->requested) {
