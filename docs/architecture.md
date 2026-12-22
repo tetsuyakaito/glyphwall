@@ -4,7 +4,7 @@
 - The renderer calibrates glyph coverage using `fonts/mono.ttf`. A grid stays valid until its backing storage is reanalyzed, retained or reset. An interrupted switch snapshots the most recent complete composite as its outgoing image.
 - Grid coordinates start at the top left. Media and atlas texture row zero is the top, while the output framebuffer starts at the bottom. Snapshot sampling accounts for that difference. Cells are twice as tall as they are wide.
 - Wayland uses layer shell. The X11 backend creates a desktop window. The Linux backends share EGL setup. CMake generates Wayland bindings from the vendored XML files.
-- See `glyphfall --help` for capture flags, or follow the [offscreen examples](../README.md#offscreen-demo-and-checks). Desktop clients talk to the daemon over the [local control protocol](../control/README.md).
+- See `glyphfall --help` for capture flags, or follow the [offscreen examples](development.md#offscreen-captures-and-development). Desktop clients talk to the daemon over the [local control protocol](../control/README.md).
 
 ## Shared engine and native boundaries
 
