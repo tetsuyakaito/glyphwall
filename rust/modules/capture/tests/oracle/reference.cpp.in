@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Literal fragments of the pinned src/capture.cpp are substituted at markers.
+// No runtime backends are loaded. Stubs only record pure arguments/call order.
+#include <glyphfall/app.hpp>
+#include <algorithm>
+#include <bit>
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+
+using namespace gf;
+static Json ev=Json::array();
+static std::string fail;
+static std::string bits(double v) {
+    std::ostringstream out;out << std::setfill('0') << std::setw(16) << std::hex << std::bit_cast<uint64_t>(v);
+    return out.str();
+}
+static Json schedule(const std::vector<double>& times) {
+    if(times.size()<=4096) {
+        Json a=Json::array();
+        for(double t:times)a.push_back(bits(t));
+        return a;
+    }
+    uint64_t hash=14695981039346656037ULL;
+    for(double t:times){
+        uint64_t n=std::bit_cast<uint64_t>(t);
+        for(int i=0;i<8;++i){hash=(hash^(n&255))*1099511628211ULL;n>>=8;}
+    }
+    std::ostringstream out;out<<std::setfill('0')<<std::setw(16)<<std::hex<<hash;
+    return Json{{"size",times.size()},{"first",bits(times.front())},{"last",bits(times.back())},{"fnv1a",out.str()}};
+}
+struct Decoder {
+    Decoder(Path p) {
+        ev.push_back(Json::array({"open_previous",utf8(p)}));
+        if(fail=="open")throw std::runtime_error("mock decoder open failed");
+    }
+    Picture at(double t) {
+        ev.push_back(Json::array({"decode_previous",bits(t)}));
+        if(fail=="decode")throw std::runtime_error("mock decoder read failed");
+        return {};
+    }
+};
+struct Front {void save(const Path& p){ev.push_back(Json::array({"png",utf8(p.filename())}));}};
+struct Scene {
+    Front f;
+    Front* front = &f;
+    int prepare(Picture,const Settings& s) {
+        ev.push_back(Json::array({"prepare_previous",serializeSettings(s)}));return 1;
+    }
+    void handoff(int,const Settings&) {}
+    void draw(Picture,double t){ev.push_back(Json::array({"draw_previous",bits(t)}));}
+};
+static void saveGrids(const Scene&,const Path& p){ev.push_back(Json::array({"grid",utf8(p.filename())}));}
+static void plan(const Options& o,size_t i,bool dump) {
+@@PREFLIGHT@@
+    ev.push_back(Json{
+        {"size",Json::array({size.w,size.h})},{"times",schedule(times)},{"settings",serializeSettings(s)},
+        {"dir",o.get("dir")},{"to",o.get("to")},{"bench",o.has("bench")},{"budget",bits(1000. / s.fps)}
+    });
+    Path dir=pathFromUtf8(o.get("dir"));
+    Scene scene;
+@@PREVIOUS@@
+    if(dump) setenv("GLYPHFALL_DUMP_GRIDS","",1); else unsetenv("GLYPHFALL_DUMP_GRIDS");
+@@ARTIFACTS@@
+}
+int main(){
+    std::string line;
+    while(std::getline(std::cin,line)){
+        const Json r=Json::parse(line);
+        ev=Json::array();
+        fail=r.value("fail","");
+        int code=0;
+        std::string error;
+        try {
+            plan(Options(r.at("argv").get<Args>()),r.value("index",0u),r.value("dump",false));
+        } catch(const std::invalid_argument& e) {
+            code=2;error=e.what();
+        } catch(const std::exception& e) {
+            code=1;error=e.what();
+        }
+        std::cout<<Json{{"code",code},{"error",error},{"events",ev}}.dump()<<'\n';
+    }
+}

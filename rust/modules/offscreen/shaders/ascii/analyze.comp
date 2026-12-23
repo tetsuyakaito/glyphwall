@@ -1,0 +1,143 @@
+#version 430 core
+
+layout(local_size_x=8, local_size_y=8) in;
+layout(binding=0) uniform sampler2D source;
+layout(binding=0, rgba32f) uniform image2D cells;
+layout(std140, binding=0) uniform Typeface {
+    vec4 metric[95];     // ink / max ink, massCenter.xy, unused
+    mat4 shape[95];      // zero-mean, unit-length coverage masks
+    uvec4 lookup[256];   // x = glyphs in ink order, y = nearest rank for tone
+};
+
+uniform vec2 cell;       // fraction of screen, never rounded to whole pixels
+uniform vec2 scaleUV;    // centered screen to source mapping, independent of grid
+uniform float lod;
+uniform bool history;
+uniform bool mono;
+uniform bool spaces;
+
+// A saturated primary needs appreciable coverage even if its luma is low.
+float peak(vec3 c) { return max(max(c.r, c.g), c.b); }
+float light(vec3 c) {
+    return mix(dot(c, vec3(.2126, .7152, .0722)), peak(c), .76);
+}
+
+float inner(mat4 a, mat4 b) {
+    return dot(a[0],b[0])+dot(a[1],b[1])+dot(a[2],b[2])+dot(a[3],b[3]);
+}
+
+float errorFor(int id, float density, float edge, mat4 target, vec2 massCenter) {
+    vec3 ink = metric[id].xyz;
+    float delta = ink.x - density;
+    float error = delta * delta;
+    if (edge > 0.0) {
+        vec2 d = massCenter - ink.yz;
+        error += edge * (.08 * dot(d, d) - .16 * inner(shape[id], target));
+    }
+    return error;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, imageSize(cells)))) return;
+    vec4 blank = vec4(0, 0, 0, 32);
+    vec2 start = vec2(p) * cell;
+    vec2 end = min(start + cell, vec2(1));
+    vec2 origin = (start - .5) * scaleUV + .5;
+    vec2 extent = (end - start) * scaleUV;
+    if (spaces || any(lessThanEqual(origin + extent, vec2(0))) ||
+                  any(greaterThanEqual(origin, vec2(1)))) {
+        imageStore(cells, p, blank);
+        return;
+    }
+
+    // Each 4x4 mask bin integrates two filtered samples vertically, for
+    // approximately square footprints. The last clipped row contributes only
+    // visible pixels. Portions in contain bars have zero light, never edge texels.
+    vec2 stepUV = cell * scaleUV / vec2(4, 8);
+    float visible = clamp(extent.y / stepUV.y, 0., 8.);
+    mat4 values = mat4(0);
+    vec3 sum = vec3(0), lit = vec3(0);
+    float weight = 0., brightest = 0.;
+    for (int y=0; y<8; ++y) {
+        float area = clamp(visible - float(y), 0., 1.);
+        if (area <= 0.) break;
+        for (int x=0; x<4; ++x) {
+            vec2 a = origin + vec2(x,y) * stepUV;
+            vec2 b = a + vec2(1.,area) * stepUV;
+            vec2 lo = max(a, vec2(0)), hi = min(b, vec2(1));
+            vec2 fraction = clamp((hi-lo)/stepUV, vec2(0), vec2(1));
+            float cover = fraction.x * fraction.y;
+            vec3 rgb = textureLod(source, .5*(lo+hi), lod - .4).rgb;
+            float e = light(rgb);
+            sum += cover * rgb;
+            lit += cover * e * rgb;
+            weight += cover * e;
+            values[y/2][x] += cover * e;
+            brightest = max(brightest, cover * e);
+        }
+    }
+    float mean = weight / (4. * visible);
+    // A fixed toe rejects compression noise. A fine bright filament can
+    // still pass in an otherwise dark cell.
+    if (mean < .036 && brightest < .105) {
+        imageStore(cells, p, blank);
+        return;
+    }
+    mat4 target;
+    vec2 moment = vec2(0.);
+    const vec4 offset = vec4(-.375,-.125,.125,.375);
+    for (int y=0; y<4; ++y) {
+        float count = clamp(visible - 2.*float(y), 0., 2.);
+        target[y] = .5 * (values[y] - vec4(count * mean));
+        moment.x += dot(target[y], offset);
+        moment.y += dot(target[y], vec4(offset[y]));
+    }
+    float norm2 = inner(target, target);
+    float contrast = sqrt(norm2 * .0625);
+    float edge = smoothstep(.018, .165, contrast);
+    float energy = mix(mean, brightest, .21 * smoothstep(.01, .15, contrast));
+    if (energy < .036) {
+        imageStore(cells, p, blank);
+        return;
+    }
+    target *= inversesqrt(max(norm2, 1e-8));
+    vec2 massCenter = .5 + 2. * moment / max(weight, .001);
+    float density = .98 * pow((energy - .035) / .965, .56);
+    int rank = int(lookup[int(clamp(density * 255. + .5, 0., 255.))].y);
+    int best = int(lookup[rank].x);
+    float score = errorFor(best, density, edge, target, massCenter);
+    if (edge > 0.) {
+        // Start in a measured density neighbourhood. Include thin, directional
+        // strokes even for contours whose mean light would exclude them.
+        const int strokes[6] = int[6](13,15,60,92,8,9); // - / backslash | ( )
+        for (int k=-6; k<=12; ++k) {
+            int id;
+            if (k <= 6) id = int(lookup[clamp(rank+k, 1, 94)].x);
+            else id = strokes[k-7];
+            float error = errorFor(id, density, edge, target, massCenter);
+            if (error < score) { score = error; best = id; }
+        }
+    }
+    if (history) {
+        // Exactly one invocation owns this texel. No history colour is mixed
+        // into the new ink. In particular a moving silhouette leaves no trail.
+        int prior = int(imageLoad(cells, p).a) - 32;
+        if (prior > 0 && prior != best &&
+            errorFor(prior, density, edge, target, massCenter) <= score + .00009 + .003*edge)
+            best = prior;
+    }
+
+    vec3 base = sum / (4. * visible);
+    vec3 rgb = mix(base, lit / max(weight, .001), .85 * edge);
+    float value = peak(rgb);
+    vec3 hue = rgb / max(value, 1e-5);
+    // Lift the ink in sparse regions, compress highlights by a common factor
+    // across RGB, and avoid amplifying chroma noise in near-neutral shadows.
+    hue = mix(vec3(1), hue, smoothstep(.005, .035, value - min(min(rgb.r,rgb.g),rgb.b)));
+    if (mono) { hue = vec3(1); value = light(rgb); }
+    float lift = sqrt(value) * (1.25 - .25 * value);
+    float gain = clamp(sqrt(density / metric[best].x), .83, 1.40);
+    vec3 ink = clamp(hue * min(1., lift * gain), 0., 1.);
+    imageStore(cells, p, vec4(ink, float(32 + best)));
+}

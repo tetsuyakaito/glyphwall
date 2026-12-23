@@ -1,0 +1,13 @@
+#version 430 core
+
+// Filtering straight-alpha pixels would leak hidden colours into the letters.
+// Work in the same display-referred RGB space as the inks and background.
+layout(local_size_x=16, local_size_y=16) in;
+layout(binding=0, rgba8) uniform image2D pixels;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, imageSize(pixels)))) return;
+    vec4 c = imageLoad(pixels, p);
+    if (c.a < 1.0) imageStore(pixels, p, vec4(c.rgb * c.a, c.a));
+}

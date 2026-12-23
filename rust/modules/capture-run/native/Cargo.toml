@@ -1,0 +1,15 @@
+[package]
+name = "glyphwall-capture-native"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+glyphwall-capture-run = { path = ".." }
+glyphwall-capture = { path = "../../capture" }
+glyphwall-cli = { path = "../../cli" }
+glyphwall-settings = { path = "../../settings" }
+glyphfall-offscreen = { path = "../../offscreen" }
+glyphfall-media-native = { path = "../../media-native" }
+glyphfall-media-clock = { path = "../../media-native/media-clock" }
+glyphfall-media-postprocess = { path = "../../media-native/media-postprocess" }
