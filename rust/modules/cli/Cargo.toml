@@ -1,0 +1,8 @@
+[package]
+name="glyphwall-cli"
+version="1.0.3"
+edition="2021"
+license="GPL-3.0-or-later"
+description="Reference-compatible Glyphfall CLI entry and argument forwarding"
+[lib]
+path="src/lib.rs"

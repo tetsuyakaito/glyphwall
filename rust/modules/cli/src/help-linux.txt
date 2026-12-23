@@ -1,0 +1,19 @@
+glyphfall • live ASCII backgrounds
+  glyphfall daemon [--backend auto|wayland|x11] [settings]
+  glyphfall set FILE [--interval-minutes N] [settings] [--output NAME] [--replay]
+  glyphfall adjust [settings] [--output NAME]
+  glyphfall playlist DIRECTORY [--interval-minutes N] [settings] [--output NAME]
+  glyphfall rotation --interval-minutes N  (0 disables automatic changes)
+  glyphfall next|prev [settings] [--output NAME]
+  glyphfall pause|resume|toggle|stop
+  glyphfall status [--json]
+  glyphfall capture [--from OLD] --to NEW --dir DIR [settings]
+            [--size 1920x1080] [--times 0,1,2.5,5 | --seconds 5.7]
+            [--old-cols N] [--old-mono] [--old-time SEC] [--bench]
+Settings
+  --transition fall|wipe|none   --direction left-to-right|right-to-left
+  --duration-ms 5000            --start-cols 80    --cols auto|N (8..1024)
+  --fit cover|contain           --mono | --color   --spaces | --no-spaces
+  --max-cols 200 (8..1024, Auto only)
+  --fps 60 (1..240)             --seed 42
+Use absolute or relative local paths. Quote paths containing spaces.

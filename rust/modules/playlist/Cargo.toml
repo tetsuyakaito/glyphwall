@@ -1,0 +1,10 @@
+[package]
+name = "glyphfall-playlist"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Rust port of Glyphfall's native playlist deck and directory selection"
+publish = false
+
+[lib]
+path = "src/lib.rs"

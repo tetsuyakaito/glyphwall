@@ -1,0 +1,16 @@
+[package]
+name = "glyphfall-linux-headless-engine"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+glyphfall-linux-engine-state = { path = "../engine" }
+glyphfall-linux-daemon-control = { path = "../daemon-control" }
+glyphfall-media-native = { path = "../media-native" }
+glyphfall-media-clock = { path = "../media-native/media-clock" }
+glyphfall-media-postprocess = { path = "../media-native/media-postprocess" }
+glyphfall-offscreen = { path = "../offscreen" }
+glyphwall-settings = { path = "../settings" }
+serde_json = "1"

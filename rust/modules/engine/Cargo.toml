@@ -1,0 +1,12 @@
+[package]
+name = "glyphfall-linux-engine-state"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+[dependencies]
+glyphfall-linux-daemon-control = { path = "../daemon-control" }
+glyphwall-settings = { path = "../settings" }
+glyphfall-playlist = { path = "../playlist" }
+glyphfall-linux-transport = { path = "../linux-transport" }
+serde_json = "1"
