@@ -1,0 +1,16 @@
+[package]
+name = "glyphfall-picker-bridge"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+[lib]
+crate-type = ["rlib", "staticlib"]
+[features]
+mock = []
+[dependencies]
+glyphfall-linux-transport = {path = "../linux-transport"}
+glyphfall-wire = {path = "../control-wire"}
+serde = {version = "1", features = ["derive"]}
+serde_json = {version = "1", features = ["float_roundtrip"]}
+[profile.release]
+strip = "debuginfo"

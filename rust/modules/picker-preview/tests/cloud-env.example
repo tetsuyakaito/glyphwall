@@ -1,0 +1,8 @@
+# Example test env; set these for your chosen Cloud work folder.
+export CARGO_TARGET_DIR=/tmp/glyphfall-picker-target
+export QT_DEV=/usr/include/x86_64-linux-gnu/qt6
+export QT_TOOLS=/usr/lib/qt6/libexec
+export QT_EXTRA_LIB=/usr/lib/x86_64-linux-gnu
+export NLOHMANN_INCLUDE=/usr/include
+export GLYPHFALL_FFMPEG_INCLUDE=/usr/include/x86_64-linux-gnu
+export GLYPHFALL_FFMPEG_LIBDIR=/usr/lib/x86_64-linux-gnu
