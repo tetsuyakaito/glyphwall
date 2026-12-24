@@ -1,0 +1,17 @@
+[package]
+name = "glyphfall-linux-cli"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+default-run = "glyphfall"
+
+[[bin]]
+name = "glyphfall"
+path = "src/main.rs"
+
+[dependencies]
+glyphwall-cli = { path = "../cli" }
+glyphwall-settings = { path = "../settings" }
+glyphwall-capture-native = { path = "../capture-run/native" }
+glyphfall-linux-x11-daemon = { path = "../linux-x11-daemon" }

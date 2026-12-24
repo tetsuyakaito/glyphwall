@@ -1,0 +1,23 @@
+[package]
+name = "glyphfall-linux-x11-daemon"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+default-run = "glyphfall-linux-daemon"
+
+[[bin]]
+name = "glyphfall-linux-daemon"
+path = "src/main.rs"
+
+[dependencies]
+glyphfall-x11 = { path = "../x11" }
+glyphfall-wayland = { path = "../wayland" }
+glyphfall-linux-engine-state = { path = "../engine" }
+glyphfall-linux-daemon-control = { path = "../daemon-control" }
+glyphfall-linux-client-bridge = { path = "../client-bridge" }
+glyphfall-linux-headless-engine = { path = "../engine-native" }
+glyphfall-offscreen = { path = "../offscreen" }
+glyphwall-cli = { path = "../cli" }
+glyphwall-settings = { path = "../settings" }
+serde_json = "1"

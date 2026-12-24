@@ -1,0 +1,16 @@
+[package]
+name="glyphfall-wayland"
+version="0.1.0"
+edition="2021"
+license="GPL-3.0-or-later"
+publish=false
+build="build.rs"
+[features]
+mock=[]
+[dependencies]
+glyphfall-wayland-state={path="state"}
+
+[[bin]]
+name="wayland-probe"
+path="src/probe.rs"
+required-features=["mock"]
