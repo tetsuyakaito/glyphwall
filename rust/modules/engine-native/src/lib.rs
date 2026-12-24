@@ -54,15 +54,13 @@ pub struct OutputScene<'g> {
     pub scene: scene::Scene<'g>,
 }
 pub struct NativeBackend<'g> {
-    context: &'g Offscreen,
-    root: PathBuf,
+    scenes: scene::ScenePool<'g>,
     mode: Mode,
 }
 impl<'g> NativeBackend<'g> {
     pub fn new(context: &'g Offscreen, root: PathBuf, mode: Mode) -> Self {
         Self {
-            context,
-            root,
+            scenes: scene::ScenePool::new(context, &root),
             mode,
         }
     }
@@ -135,9 +133,8 @@ impl<'g> Backend for NativeBackend<'g> {
         Ok(Some(frame))
     }
     fn new_scene(&mut self, _: &str, size: [i32; 2]) -> Result<Self::Scene, String> {
-        let scene = scene::Scene::new(
-            self.context,
-            &self.root,
+        let scene = scene::Scene::new_with_pool(
+            &self.scenes,
             scene::Size {
                 w: size[0],
                 h: size[1],

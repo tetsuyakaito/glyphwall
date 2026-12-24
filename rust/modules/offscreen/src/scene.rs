@@ -5,9 +5,10 @@ use glyphfall_atlas::{
     plan::{analyze_plan, scene_cut, Frame as View},
     Typeface,
 };
-use glyphwall_motion_recovery::{columns, stage, Settings as MotionSettings};
+use glyphwall_motion_recovery::{columns_into, stage, Settings as MotionSettings};
 pub use glyphwall_motion_recovery::{Effect, Stage};
 use std::{
+    cell::RefCell,
     collections::BTreeMap,
     mem,
     path::{Path, PathBuf},
@@ -449,6 +450,7 @@ struct Motion {
     vao: Vao,
     field: Texture,
     allocated: i32,
+    strands: Vec<[f32; 4]>,
     compare: bool,
 }
 impl Motion {
@@ -459,12 +461,13 @@ impl Motion {
             vao,
             field: Texture::new(),
             allocated: 0,
+            strands: Vec::new(),
             compare: std::env::var_os("GLYPHFALL_REFINE_BLEND").as_deref()
                 == Some(std::ffi::OsStr::new("1")),
         }
     }
     fn partition(&mut self, count: i32, seed: u32, t: f64) {
-        let texels = columns(count as usize, seed, t);
+        columns_into(&mut self.strands, count as usize, seed, t);
         unsafe {
             glActiveTexture(TEX0 + 4);
             glBindTexture(TEX_1, self.field.0);
@@ -474,7 +477,7 @@ impl Motion {
                 glTexImage1D(TEX_1, 0, RGBA32F as i32, count, 0, RGBA, FLOAT, ptr::null());
                 self.allocated = count;
             }
-            glTexSubImage1D(TEX_1, 0, 0, count, RGBA, FLOAT, texels.as_ptr().cast());
+            glTexSubImage1D(TEX_1, 0, 0, count, RGBA, FLOAT, self.strands.as_ptr().cast());
         }
     }
     fn draw(
@@ -683,7 +686,7 @@ pub struct Prepared<'g> {
 /// }
 /// ```
 pub struct Scene<'g> {
-    gpu: Shared<'g>,
+    gpu: Rc<RefCell<Shared<'g>>>,
     scene_id: Rc<()>,
     revision: u64,
     motion: Motion,
@@ -699,17 +702,44 @@ pub struct Scene<'g> {
     pub state: Stage,
     context: ContextLease<'g>,
 }
+/// One resource pool per render context and asset root. Multiple outputs share
+/// staging, atlas and shader objects; each Scene still owns its own grid,
+/// target, and transition state. Like the C++ weak pool, this owns no GL
+/// resources after its last scene drops. Explicit ownership avoids a global
+/// registry or extending a context lifetime through a thread-local cache.
+pub struct ScenePool<'g> {
+    context: &'g Offscreen,
+    root: PathBuf,
+    shared: RefCell<Weak<RefCell<Shared<'g>>>>,
+}
+impl<'g> ScenePool<'g> {
+    pub fn new(context: &'g Offscreen, root: &Path) -> Self {
+        Self { context, root: root.to_owned(), shared: RefCell::new(Weak::new()) }
+    }
+    fn acquire(&self) -> Result<Rc<RefCell<Shared<'g>>>, String> {
+        if let Some(existing) = self.shared.borrow().upgrade() {
+            return Ok(existing);
+        }
+        let shared = Rc::new(RefCell::new(Shared::new(self.context, &self.root)?));
+        *self.shared.borrow_mut() = Rc::downgrade(&shared);
+        Ok(shared)
+    }
+}
 impl<'g> Scene<'g> {
     pub fn new(ctx: &'g Offscreen, root: &Path, size: Size) -> Result<Self, String> {
-        let gpu = Shared::new(ctx, root)?;
-        if size.w < 1 || size.h < 1 || size.w > gpu.limit || size.h > gpu.limit {
+        Self::new_with_pool(&ScenePool::new(ctx, root), size)
+    }
+    pub fn new_with_pool(pool: &ScenePool<'g>, size: Size) -> Result<Self, String> {
+        let gpu = pool.acquire()?;
+        let limit = gpu.borrow().limit;
+        if size.w < 1 || size.h < 1 || size.w > limit || size.h > limit {
             return Err("Invalid scene dimensions".into());
         }
         let front = Target::new(size)?;
         let motion = Motion::new();
         let settings = Settings::default();
         Ok(Self {
-            context: ContextLease::new(ctx),
+            context: ContextLease::new(pool.context),
             gpu,
             scene_id: Rc::new(()),
             revision: 0,
@@ -741,13 +771,16 @@ impl<'g> Scene<'g> {
             return Err("Invalid scene settings".into());
         }
         let mut next = Renderer::default();
-        next.upload(pic, &mut self.gpu)?;
-        next.analyze(
-            &mut self.gpu,
-            self.size,
-            stage(0., &s.motion(), self.size.w).a,
-            &s,
-        )?;
+        {
+            let mut gpu = self.gpu.borrow_mut();
+            next.upload(pic, &mut gpu)?;
+            next.analyze(
+                &mut gpu,
+                self.size,
+                stage(0., &s.motion(), self.size.w).a,
+                &s,
+            )?;
+        }
         check("prepare")?;
         let spare = if self.active.is_some() && self.last.cells != 0 && self.state.t < 2.7 {
             Some(Target::new(self.size)?)
@@ -807,19 +840,20 @@ impl<'g> Scene<'g> {
             .active
             .as_mut()
             .ok_or("Scene requires a source handoff")?;
-        active.upload(pic, &mut self.gpu)?;
+        let mut gpu = self.gpu.borrow_mut();
+        active.upload(pic, &mut gpu)?;
         active
             .levels
             .retain(|&cols, _| cols == self.state.a || cols == self.state.b);
-        let a = active.analyze(&mut self.gpu, self.size, self.state.a, &self.settings)?;
+        let a = active.analyze(&mut gpu, self.size, self.state.a, &self.settings)?;
         let b = if self.state.b == self.state.a {
             a
         } else {
-            active.analyze(&mut self.gpu, self.size, self.state.b, &self.settings)?
+            active.analyze(&mut gpu, self.size, self.state.b, &self.settings)?
         };
         self.front.bind();
         self.motion.draw(
-            &self.gpu.programs,
+            &gpu.programs,
             self.old,
             a,
             b,
@@ -882,5 +916,44 @@ impl<'g> Scene<'g> {
             }
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod dual_resource_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires an isolated OpenGL 4.3 context"]
+    fn same_context_reuses_shared_source_and_shader_resources() {
+        let ctx = Offscreen::new().unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let size = Size { w: 256, h: 160 };
+        let pool = ScenePool::new(&ctx, root);
+        let mut a = Scene::new_with_pool(&pool, size).unwrap();
+        let mut b = Scene::new_with_pool(&pool, size).unwrap();
+        let p = Rc::new(Frame::from_owned(256, 160, 1., vec![128; 256*160*4]));
+        let draw = Settings { cols: 64, effect: Effect::None, ..Settings::default() };
+        a.handoff(p.clone(), draw.clone()).unwrap();
+        b.handoff(p.clone(), draw).unwrap();
+        a.draw(p.clone(), 3.).unwrap();
+        b.draw(p, 3.).unwrap();
+        let ids = |s: &Scene<'_>| {
+            let gpu = s.gpu.borrow();
+            (gpu.programs.analyze.id(), gpu.source.as_ref().unwrap().0.0, gpu.strikes.values().next().unwrap().atlas.0)
+        };
+        let (a_shader,a_tex,a_strike) = ids(&a);
+        let (b_shader,b_tex,b_strike) = ids(&b);
+        eprintln!("Concurrent same-context GL objects: analyze {a_shader}/{b_shader}, staging {a_tex}/{b_tex}, atlas {a_strike}/{b_strike}");
+        assert_eq!((a_shader,a_tex,a_strike), (b_shader,b_tex,b_strike), "duplicate shared GL objects for two same-context outputs");
+        let same = Rc::downgrade(&a.gpu);
+        drop(a);
+        assert!(same.upgrade().is_some(), "other scene lost the shared resources");
+        drop(b);
+        assert!(same.upgrade().is_none(), "pool kept shared resources after last scene dropped");
+        let next = Scene::new_with_pool(&pool, size).unwrap();
+        assert!(next.gpu.borrow().source.is_none(), "recreated scene inherited a dead texture");
+        drop(next);
+        assert!(pool.shared.borrow().upgrade().is_none());
     }
 }
