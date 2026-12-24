@@ -38,6 +38,13 @@ fn scramble(mut x:u32)->u32 {
 }
 pub fn columns(count:usize, seed:u32,time:f64)->Vec<[f32;4]> {
     let mut out=Vec::with_capacity(count);
+    columns_into(&mut out,count,seed,time);
+    out
+}
+/// Fill reusable transition-column storage without allocating when capacity is sufficient.
+pub fn columns_into(out:&mut Vec<[f32;4]>,count:usize,seed:u32,time:f64) {
+    out.clear();
+    out.reserve_exact(count);
     while out.len()<count {
         let key=scramble(seed^(out.len() as u32));
         let n=|ch:u32|f64::from(scramble(key.wrapping_add(ch.wrapping_mul(0x9e3779b9)))>>8)/16777216.0;
@@ -52,5 +59,4 @@ pub fn columns(count:usize, seed:u32,time:f64)->Vec<[f32;4]> {
             out.push([y,(trail as f32).min(edge),prev,lag+0.19*variation]);
         }
     }
-    out
 }
