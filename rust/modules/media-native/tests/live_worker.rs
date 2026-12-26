@@ -96,3 +96,22 @@ fn sync_still_releases_native_input_while_pixels_remain_live() {
     drop(movie);
     assert_eq!(count(&mp4),0);
 }
+
+#[test]
+#[ignore = "set GLYPHFALL_HD_FIXTURE to the 1080p motion test video"]
+fn hd_worker_matches_inline_across_loops() {
+    let movie = PathBuf::from(std::env::var_os("GLYPHFALL_HD_FIXTURE").unwrap());
+    let mut sync = open(&movie).unwrap();
+    let worker = stream(&movie, 0.).unwrap();
+    for index in 0..210 {
+        let time = index as f64 / 30.;
+        let expected = sync.at(time).unwrap();
+        assert_eq!((expected.pixels.width, expected.pixels.height), (1920, 1080));
+        let actual = wait(|| {
+            assert!(worker.error().is_empty());
+            worker.at(time).filter(|p| p.pts == expected.pts)
+        });
+        assert_eq!(actual.duration, expected.duration);
+        assert!(actual.pixels.rgba == expected.pixels.rgba, "frame {index}");
+    }
+}
