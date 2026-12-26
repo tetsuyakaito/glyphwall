@@ -87,7 +87,10 @@ pub fn absolute_utf8(path:&str)->Result<String,CliError> {
     let abs:PathBuf=if file.is_absolute() {file.into()} else {
         std::env::current_dir().map_err(|e|CliError::Runtime(e.to_string()))?.join(file)
     };
-    generic_utf8(&abs)
+    // A valid relative argument can inherit non-UTF-8 bytes from the cwd.
+    // Match the C++ JSON wire replacement policy only for control arguments.
+    // Native file access and generic resource serialization remain strict.
+    generic_utf8(Path::new(abs.to_string_lossy().as_ref()))
 }
 /// Like gf::utf8(path): string for IPC and diagnostics, without canonicalizing dot components.
 #[cfg(not(windows))]
@@ -104,7 +107,10 @@ pub fn generic_utf8(path:&Path)->Result<String,CliError>{
 #[cfg(windows)]
 pub fn absolute_utf8(path:&str)->Result<String,CliError> {
     let abs:PathBuf=std::path::absolute(Path::new(path)).map_err(|e|CliError::Runtime(e.to_string()))?;
-    generic_utf8(&abs)
+    // A valid relative argument can inherit non-UTF-8 bytes from the cwd.
+    // Match the C++ JSON wire replacement policy only for control arguments.
+    // Native file access and generic resource serialization remain strict.
+    generic_utf8(Path::new(abs.to_string_lossy().as_ref()))
 }
 #[cfg(windows)]
 pub fn generic_utf8(path:&Path)->Result<String,CliError>{
