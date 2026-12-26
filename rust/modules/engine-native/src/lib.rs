@@ -30,9 +30,27 @@ enum Decode {
     Inline(Box<Decoder<NativeSource>>),
     Prefetch(Stream<Pixels>),
 }
+// A retired decoder leaves large free regions in glibc's worker arenas.
+// Return them at stream boundaries only, never in the per-frame path.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+struct ReleasePlaybackHeap;
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+impl Drop for ReleasePlaybackHeap {
+    fn drop(&mut self) {
+        unsafe extern "C" {
+            fn malloc_trim(pad: usize) -> std::ffi::c_int;
+        }
+        // SAFETY: glibc's thread-safe trim takes no pointers. Zero requests
+        // no extra padding and only pages unused by the allocator are freed.
+        unsafe { malloc_trim(0); }
+    }
+}
 pub struct NativeStream {
     decoder: Decode,
     cache: Option<(Weak<Picture<Pixels>>, Frame)>,
+    // Fields drop in declaration order. The worker and cache must go first.
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    _release: Option<ReleasePlaybackHeap>,
 }
 impl NativeStream {
     pub fn still(&self)->bool{
@@ -97,6 +115,8 @@ impl<'g> Backend for NativeBackend<'g> {
         Ok(Rc::new(RefCell::new(NativeStream {
             decoder,
             cache: None,
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
+            _release: matches!(self.mode, Mode::Prefetch).then(|| ReleasePlaybackHeap),
         })))
     }
     fn stream_error(&mut self, handle: &Self::Stream) -> Option<String> {

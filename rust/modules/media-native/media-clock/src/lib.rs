@@ -6,7 +6,9 @@ use std::{
 };
 
 const EPSILON: f64 = 1e-8;
-const PAIR_ONLY_BYTES: usize = 24 * 1024 * 1024;
+// At 1080p two extra RGBA pictures alone cost 16.6 MB. Keep the
+// displayed picture and one decoded successor, as for 4K streams.
+const PAIR_ONLY_BYTES: usize = 1920 * 1080 * 4;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FrameTime {
@@ -407,6 +409,18 @@ mod checks {
         assert!(stats.seeks.load(Ordering::SeqCst)>0);
         assert_eq!(stats.last_seek.load(Ordering::SeqCst),13);
         assert_eq!(first.pixels,0);
+    }
+
+    #[test]
+    fn hd_prefetch_holds_one_future_frame() {
+        for (bytes, limit) in [(960 * 540 * 4, 4), (1920 * 1080 * 4, 2), (3840 * 2160 * 4, 2)] {
+            let mut queue = Queue::new(0.);
+            queue.frames.push_back(Sample {
+                picture: Arc::new(Picture { pixels: (), rgba_bytes: bytes, pts: 0., duration: 0.04 }),
+                begin: 0., end: 0.04,
+            });
+            assert_eq!(queue.capacity(), limit);
+        }
     }
 
     #[test]
