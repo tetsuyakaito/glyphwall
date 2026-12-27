@@ -5,4 +5,4 @@ edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Decoded RGBA8 frame post-processing from Glyphfall"
 [lib]
-path = "src/lib.rs"
+path = "../../media-postprocess/src/lib.rs"

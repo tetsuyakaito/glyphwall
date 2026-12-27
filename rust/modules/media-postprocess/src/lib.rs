@@ -66,6 +66,36 @@ impl Frame {
             return Err(FrameError::NonOrthogonal);
         }
         let (w,h) = (self.width,self.height);
+        // Whole-pixel permutations: keep the Rust-owned conversion buffer allocation
+        // (including its tail padding capacity). Do not reinterpret byte alignment.
+        if b == 0 || w == h {
+            let (pixels, tail) = self.rgba.as_chunks_mut::<4>();
+            debug_assert!(tail.is_empty());
+            if b != 0 {
+                // Square transpose followed by output-axis mirrors. Non-square
+                // axis swaps retain the existing contiguous scratch-buffer path.
+                for y in 0..h {
+                    for x in 0..y {
+                        pixels.swap(y * w + x, x * w + y);
+                    }
+                }
+            }
+            let flip_x = if b == 0 { a < 0 } else { c < 0 };
+            let flip_y = if b == 0 { d < 0 } else { b < 0 };
+            match (flip_x, flip_y) {
+                (true, true) => pixels.reverse(),
+                (true, false) => pixels.chunks_exact_mut(w).for_each(|row| row.reverse()),
+                (false, true) => {
+                    let (top, rest) = pixels.split_at_mut((h / 2) * w);
+                    for (t, u) in top.chunks_exact_mut(w).zip(rest.rchunks_exact_mut(w)) {
+                        t.swap_with_slice(u);
+                    }
+                }
+                (false, false) => {}
+            }
+            if b != 0 { self.sar = 1.0 / self.sar; }
+            return Ok(());
+        }
         let (ow,oh) = if b == 0 { (w,h) } else { (h,w) };
         let mut dst = vec![0; self.rgba.len()];
         for y in 0..h {

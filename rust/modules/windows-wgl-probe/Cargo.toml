@@ -1,0 +1,10 @@
+[package]
+name = "glyphfall-win-present-wgl"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+[dependencies]
+glyphfall-offscreen = {path="../offscreen"}
+[target.'cfg(all(windows,target_pointer_width = "64"))'.dependencies]
+glyphfall-win-present = {path="../windows-presentation"}

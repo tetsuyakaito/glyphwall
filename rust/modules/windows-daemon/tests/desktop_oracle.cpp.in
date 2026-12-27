@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Synthetic rectangle/GDI shim. This file never links or calls Win32.
+#include <algorithm>
+#include <bitset>
+#include <cwchar>
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+using DWORD=unsigned; using BOOL=bool; using LPARAM=long;
+using HWND=int;
+struct RECT {int left{},top{},right{},bottom{};};
+struct MONITORINFO {unsigned cbSize; RECT rcMonitor,rcWork;};
+struct Application {bool focused=false,maximized=false,fullscreen=false;};
+struct Conditions {bool covered=false; std::vector<Application> apps;};
+struct Region {
+    using Bits=std::bitset<1024>;
+    Bits* value;
+    ~Region(){delete value;}
+};
+using HRGN=Region::Bits*;
+struct Window {unsigned pid; RECT frame; bool focused,zoom,caption,shape,eligible;};
+std::vector<Window> input;
+int clipped_index(int x,int y){return (x+16)+32*(y+16);}
+HRGN CreateRectRgnIndirect(const RECT* r){
+    auto* s=new Region::Bits;
+    for(int y=r->top;y<r->bottom;y++) for(int x=r->left;x<r->right;x++) s->set(clipped_index(x,y));
+    return s;
+}
+HRGN CreateRectRgn(int l,int t,int r,int b){RECT v={l,t,r,b}; return CreateRectRgnIndirect(&v);}
+constexpr int ERROR=0, RGN_AND=1, RGN_DIFF=2, NULLREGION=1, DWMWA_CLOAKED=1, DWMWA_EXTENDED_FRAME_BOUNDS=2;
+constexpr int GWL_EXSTYLE=0,GWL_STYLE=1,WS_CAPTION=1,WS_EX_TRANSPARENT=2,WS_EX_NOACTIVATE=4,WS_EX_LAYERED=8,WS_EX_TOOLWINDOW=16;
+const Window& record(HWND h){return input.at(h-1);}
+HWND GetForegroundWindow(){for(size_t i=0;i<input.size();i++) if(input[i].focused) return int(i)+1; return 0;}
+HWND GetShellWindow(){return -1;} HWND GetDesktopWindow(){return -2;}
+bool IsWindowVisible(HWND h){return record(h).eligible;} bool IsIconic(HWND){return false;}
+int GetWindowLongPtrW(HWND h,int which){return which==GWL_STYLE && record(h).caption? WS_CAPTION:0;}
+int DwmGetWindowAttribute(HWND h,int v,void* out,size_t){if(v==DWMWA_CLOAKED)*static_cast<DWORD*>(out)=0;else *static_cast<RECT*>(out)=record(h).frame;return 0;}
+bool FAILED(int r){return r<0;}
+int GetClassNameW(HWND,wchar_t*,int){return 0;}
+bool GetWindowRect(HWND h,RECT* r){*r=record(h).frame;return true;}
+bool IntersectRect(RECT* out,const RECT* a,const RECT* b){
+    *out={std::max(a->left,b->left),std::max(a->top,b->top),std::min(a->right,b->right),std::min(a->bottom,b->bottom)};
+    return out->left<out->right && out->top<out->bottom;
+}
+bool EqualRect(const RECT* a,const RECT* b){return a->left==b->left&&a->top==b->top&&a->right==b->right&&a->bottom==b->bottom;}
+int GetWindowThreadProcessId(HWND h,DWORD* pid){*pid=record(h).pid;return 1;}
+DWORD GetCurrentProcessId(){return 999;}
+bool siblingProcess(DWORD,const wchar_t*){return false;}
+bool IsZoomed(HWND h){return record(h).zoom;}
+int GetWindowRgn(HWND h,HRGN r){
+    if(!record(h).shape) return ERROR;
+    const RECT& f=record(h).frame;
+    for(int y=0;y<f.bottom-f.top;y++)for(int x=0;x<f.right-f.left;x++)if(x!=2)r->set(clipped_index(x,y));
+    return 2;
+}
+void OffsetRgn(HRGN s,int dx,int dy){
+    auto bits=*s; s->reset();
+    for(int y=-16;y<16;y++)for(int x=-16;x<16;x++)
+        if(bits[clipped_index(x,y)] && x+dx>=-16 && x+dx<16 && y+dy>=-16 && y+dy<16)
+            s->set(clipped_index(x+dx,y+dy));
+}
+bool accurate;
+int CombineRgn(HRGN out,HRGN a,HRGN b,int mode){
+    if(mode==RGN_DIFF && !accurate)return ERROR;
+    *out= mode==RGN_DIFF ? *a & ~*b : *a & *b;
+    return out->none()?NULLREGION:2;
+}
+struct Survey {
+    MONITORINFO primary{sizeof(MONITORINFO),{0,0,8,8},{0,0,8,7}};
+    Region remaining{CreateRectRgnIndirect(&primary.rcWork)};
+    HWND foreground = GetForegroundWindow();
+    std::map<DWORD, Application> apps;
+    bool accurate = true;
+    // INSERT_UNMODIFIED_PINNED_WINDOW_BODY
+};
+int main(){
+    std::string l;
+    while(std::getline(std::cin,l)){
+        std::istringstream s(l); int signal;
+        s>>signal; accurate=signal!=0;
+        input.clear();
+        Window w;
+        while(s>>w.pid>>w.frame.left>>w.frame.top>>w.frame.right>>w.frame.bottom>>w.focused>>w.zoom>>w.caption>>w.shape>>w.eligible) input.push_back(w);
+        Survey survey;
+        for(size_t i=0;i<input.size();i++) survey.window(int(i)+1);
+        std::cout<<(survey.accurate && survey.remaining.value->none());
+        for(auto& [_,a]:survey.apps) std::cout<<" "<<a.focused<<" "<<a.maximized<<" "<<a.fullscreen;
+        std::cout<<"\n";
+    }
+}

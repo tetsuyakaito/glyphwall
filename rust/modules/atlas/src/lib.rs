@@ -51,6 +51,21 @@ fn measure(p: &[u8], stride: usize, w: usize, h: usize) -> Glyph {
 }
 
 pub fn make_atlas(font: &Path, cell_width: i32) -> Result<Atlas, String> {
+    build_atlas(font, cell_width, None)
+}
+
+/// Uploads six horizontal bands in order. The callback receives the vertical
+/// offset, atlas width, band height and tightly packed R8 bytes; its borrow
+/// expires on return, before this same scratch storage is reused.
+pub fn make_atlas_bands(
+    font: &Path, cell_width: i32,
+    mut band: impl FnMut(usize, usize, usize, &[u8]) -> Result<(), String>,
+) -> Result<[Glyph; 95], String> {
+    Ok(build_atlas(font, cell_width, Some(&mut band))?.glyphs)
+}
+type BandSink<'a> = dyn FnMut(usize, usize, usize, &[u8]) -> Result<(), String> + 'a;
+
+fn build_atlas(font: &Path, cell_width: i32, sink: Option<&mut BandSink<'_>>) -> Result<Atlas, String> {
     if !(1..=512).contains(&cell_width) {
         return Err("Unsupported atlas cell width".into());
     }
@@ -62,10 +77,10 @@ pub fn make_atlas(font: &Path, cell_width: i32) -> Result<Atlas, String> {
         cw: w,
         ch: h,
         pad,
-        pixels: vec![0; 16 * (w + 2 * pad) * 6 * (h + 2 * pad)],
+        pixels: vec![0; 16 * (w + 2 * pad) * (h + 2 * pad) * if sink.is_some() { 1 } else { 6 }],
         glyphs: [Glyph::default(); 95],
     };
-    ft::draw(&data, &font.display().to_string(), w, &mut a)?;
+    ft::draw(&data, &font.display().to_string(), w, &mut a, sink)?;
     Ok(a)
 }
 #[repr(C)]
@@ -76,7 +91,9 @@ pub struct Typeface {
 }
 impl Typeface {
     pub fn new(atlas: &Atlas) -> Self {
-        let g = &atlas.glyphs;
+        Self::from_glyphs(&atlas.glyphs)
+    }
+    pub fn from_glyphs(g: &[Glyph; 95]) -> Self {
         let mut order: Vec<_> = (0..95).collect();
         order.sort_by(|&a, &b| {
             g[a].ink

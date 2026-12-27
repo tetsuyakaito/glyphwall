@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Test scaffold: placeholders are mechanically replaced with exact pinned C++.
+#include <nlohmann/json.hpp>
+#include <algorithm>
+#include <cassert>
+#include <chrono>
+#include <deque>
+#include <functional>
+#include <iomanip>
+#include <iostream>
+#include <memory>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <vector>
+namespace gf {
+using Json = nlohmann::json;
+static std::vector<std::string> trace;
+static std::function<void()> on_modal;
+static bool notify_ok;
+static std::deque<unsigned> choices;
+static std::deque<long> times;
+constexpr unsigned CP_UTF8 = 65001, showPicker = 100, exitPicker = 101,
+    WM_NULL = 0, refresh = 7, MF_DISABLED = 2, MF_STRING = 0, MF_GRAYED = 1, MF_SEPARATOR = 2048,
+    TPM_RIGHTBUTTON = 2, TPM_RETURNCMD = 0x100, TPM_NONOTIFY = 0x80;
+constexpr int FALSE = 0, _TRUNCATE = -1;
+using HWND = int;
+struct POINT { long x{}, y{}; };
+struct Icon { HWND hWnd = 3; wchar_t szTip[128]{}; };
+static int MultiByteToWideChar(unsigned codepage, int flags, const char* in, int count, wchar_t* out, int space) {
+    assert(codepage == CP_UTF8 && !flags && space == 128 && count >= 0 && count <= space);
+    for (int i=0; i<count; ++i) out[i] = static_cast<unsigned char>(in[i]);
+    return count;
+}
+template <std::size_t N> static void wcsncpy_s(wchar_t (&out)[N], const wchar_t* in, int length) {
+    assert(length == _TRUNCATE);
+    auto cap = std::min(N - 1, std::char_traits<wchar_t>::length(in));
+    std::char_traits<wchar_t>::copy(out, in, cap);
+    out[cap] = 0;
+}
+static std::string fmt(const wchar_t* text) {
+    std::ostringstream out;
+    if (text) for (; *text; ++text) out << std::hex << std::setfill('0') << std::setw(4) << unsigned(*text);
+    return out.str();
+}
+static int CreatePopupMenu() { return 17; }
+static void AppendMenuW(int menu, unsigned kind, unsigned id, const wchar_t* text) {
+    assert(menu == 17);
+    trace.push_back("item:" + std::to_string(id) + ":" + std::to_string(kind) + ":" + fmt(text));
+}
+static void SetMenuDefaultItem(int menu, unsigned id, int position) {
+    assert(menu == 17 && !position);
+    trace.push_back("default:" + std::to_string(id));
+}
+static void GetCursorPos(POINT*) {}
+static void SetForegroundWindow(HWND) {}
+static unsigned TrackPopupMenu(int, unsigned flags, long, long, int, HWND, void*) {
+    assert(flags == (TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY));
+    if (on_modal) {
+        auto callback = std::move(on_modal);
+        on_modal = {};
+        callback();
+    }
+    auto id = choices.front();
+    choices.pop_front();
+    return id;
+}
+static void DestroyMenu(int) {}
+static void PostMessageW(HWND, unsigned message, int, int) {
+    if (message == refresh)
+        trace.push_back("refresh");
+    else
+        assert(message == WM_NULL);
+}
+static void PostThreadMessageW(int owner, unsigned message, int, int) {
+    assert(owner == 1 && message == WM_NULL);
+    trace.push_back("wake");
+}
+static bool notifyPicker(unsigned message, bool waitForExit = false) {
+    const char* kind = message == showPicker ? "show:" : "exit:";
+    trace.push_back(std::string("notify:") + kind + (waitForExit ? "1" : "0"));
+    return notify_ok;
+}
+static void launchSibling(const wchar_t* exe, const wchar_t* args) {
+    assert(std::wstring(exe) == L"glyphfall-gui.exe" && !*args);
+    trace.push_back("launch");
+}
+@@TOOLTIP@@
+class Tray {
+public:
+    struct Impl {
+        static constexpr unsigned refresh = gf::refresh;
+        const int owner = 1;
+        bool offline;
+        HWND window = 3;
+        Icon icon;
+        std::mutex mutex;
+        std::deque<std::string> commands;
+        std::wstring label;
+        bool paused = false, navigate = false, retry = false;
+        explicit Impl(bool offline) : offline(offline) {}
+        void record_tip() {
+@@TIP_COPY@@
+            trace.push_back("tip:" + fmt(icon.szTip));
+        }
+@@OPEN_MENU@@
+    };
+    std::unique_ptr<Impl> p;
+    explicit Tray(bool offline) : p(std::make_unique<Impl>(offline)) {}
+    void update(const Json& status);
+    std::string takeCommand();
+};
+@@UPDATE_COMMAND@@
+using Time = std::chrono::steady_clock::time_point;
+struct Clock {
+    static Time now() {
+        assert(!times.empty());
+        const auto ms = times.front(); times.pop_front();
+        return Time(std::chrono::milliseconds(ms));
+    }
+};
+struct Peer { explicit Peer(int handle) { assert(handle == -1); } };
+struct Options {
+    std::string action;
+    Options(std::initializer_list<std::string> values) : action(*values.begin()) { assert(values.size() == 1); }
+};
+struct Engine {
+    Tray* tray;
+    Json next_status;
+    Time trayDue{};
+    Json status() { trace.push_back("status"); return next_status; }
+    void command(std::shared_ptr<Peer>, const Options& opts) { trace.push_back("apply:" + opts.action); }
+    void tick_tray() {
+        trace.push_back("tick");
+@@DAEMON_TICK@@
+    }
+};
+static std::string hex_bytes(const std::string& from) {
+    if (from == "-") return {};
+    std::string result;
+    for (std::size_t i = 0; i < from.size(); i += 2)
+        result.push_back(static_cast<char>(std::stoi(from.substr(i, 2), nullptr, 16)));
+    return result;
+}
+static void row(const std::string& line) {
+    std::istringstream in(line);
+    int offline = 0, manual = 0, paused = 0, count = 0, notify = 0;
+    unsigned one = 0, two = 0;
+    std::string reason, host, error;
+    assert(bool(in >> offline >> reason >> host >> error >> manual >> paused >> count >> one >> two >> notify));
+    auto status = Json::object();
+    if (reason != "-") status["reason"] = hex_bytes(reason);
+    if (host != "-") status["host_error"] = hex_bytes(host);
+    if (error != "-") status["last_error"] = hex_bytes(error);
+    if (manual != -1) status["manual_paused"] = bool(manual);
+    if (paused != -1) status["paused"] = bool(paused);
+    if (count != -999) status["playlist_count"] = count;
+    trace.clear();
+    Tray tray(offline);
+    tray.p->record_tip();
+    tray.update(status);
+    tray.p->record_tip();
+    notify_ok = notify;
+    choices = {one, two};
+    on_modal = [&] {
+        auto new_status = status;
+        new_status["manual_paused"] = !status.value("manual_paused", false);
+        tray.update(new_status);
+    };
+    tray.p->menu();
+    tray.p->menu();
+    assert(choices.empty());
+    Engine engine{&tray, status};
+    for (auto samples : {std::deque<long>{0,10}, {509}, {510,600}, {1099}, {1100,1200}}) {
+        times = samples;
+        engine.tick_tray();
+        assert(times.empty());
+    }
+    for (std::size_t i = 0; i < trace.size(); ++i) std::cout << (i ? "|" : "") << trace[i];
+    std::cout << "\n";
+}
+}
+int main() {
+    for (std::string line; std::getline(std::cin, line);) gf::row(line);
+}

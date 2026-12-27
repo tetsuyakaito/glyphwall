@@ -7,4 +7,4 @@ description = "Glyphfall Rust font strike and typeface atlas preparation"
 
 [lib]
 name = "glyphfall_atlas"
-path = "src/lib.rs"
+path = "../../../atlas/src/lib.rs"

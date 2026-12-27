@@ -1,0 +1,37 @@
+{
+  "purpose": "historical cross-link evidence, not a verified stage",
+  "items": [
+    {
+      "artifact": "glyphfall-windows-daemon.exe",
+      "observed_sha256": "f1c78d7c44b67cfade95854618a03ffda2d3bae02f8c5fb11af4cccc330c6d98",
+      "reported_dll_imports": [
+        "advapi32.dll",
+        "api-ms-win-core-synch-l1-2-0.dll",
+        "avcodec-63.dll",
+        "avformat-63.dll",
+        "avutil-61.dll",
+        "bcryptprimitives.dll",
+        "gdi32.dll",
+        "kernel32.dll",
+        "libfreetype-6.dll",
+        "msvcrt.dll",
+        "ntdll.dll",
+        "opengl32.dll",
+        "shell32.dll",
+        "swscale-10.dll",
+        "user32.dll",
+        "userenv.dll",
+        "ws2_32.dll"
+      ],
+      "evidence_scope": "Previously observed Windows x64 cross-link only. Rebuild/re-measure the final tree; this is not a complete delayed or dynamic dependency report."
+    },
+    {
+      "artifact": "glyphfall_wire.dll",
+      "observed_sha256": "3318bc768ac4d98c2242da7cfb83e0e659ea210fe6d2ffa830879928490fd592",
+      "observed_exports": [
+        "glyphfall_picker_windows_request"
+      ],
+      "evidence_scope": "Rust bridge cross-linked; independent C PE imported symbol. No native Qt or Windows run. Import list here deliberately not inferred from filtered stdout."
+    }
+  ]
+}

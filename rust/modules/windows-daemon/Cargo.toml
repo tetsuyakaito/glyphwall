@@ -1,0 +1,18 @@
+[package]
+name = "glyphfall-windows-daemon"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+[dependencies]
+glyphfall-policy-recovery = {path="../performance-policy"}
+glyphwall-settings = {path="../settings"}
+glyphfall-playlist = {path="../playlist"}
+glyphfall-wire = {path="../control-wire"}
+serde_json = "=1.0.157"
+[target.'cfg(all(windows,target_pointer_width = "64"))'.dependencies]
+glyphfall-windows-tray-host = {path="../windows-tray-host"}
+glyphfall-primary-engine = {path="../windows-engine"}
+glyphfall-win-present = {path="../windows-presentation"}
+glyphfall-offscreen = {path="../offscreen"}
+windows-sys = {version="=0.61.2",features=["Win32_Foundation","Win32_Security","Win32_Security_Authorization","Win32_Storage_FileSystem","Win32_System_Threading","Win32_System_Power","Win32_System_RemoteDesktop","Win32_System_LibraryLoader","Win32_UI_WindowsAndMessaging","Win32_Graphics_Gdi","Win32_System_Diagnostics_Debug","Win32_System_Diagnostics_ToolHelp","Win32_UI_Accessibility","Win32_Globalization","Win32_Graphics_Dwm"]}

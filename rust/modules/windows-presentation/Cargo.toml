@@ -1,0 +1,17 @@
+[package]
+name = "glyphfall-win-present"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+autotests = false
+[dependencies]
+glyphfall-win-shell = {path="../windows-host"}
+[[bin]]
+name = "presentation-probe"
+path = "tests/probe.rs"
+test = false
+[[bin]]
+name = "presentation-native-link"
+path = "src/native_link.rs"
+test = false

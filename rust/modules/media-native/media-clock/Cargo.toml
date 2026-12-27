@@ -7,3 +7,6 @@ description = "Glyphfall decoded-frame playback clock and bounded streaming queu
 
 [features]
 oracle-probe = []
+
+[lib]
+path = "../../media-clock/src/lib.rs"

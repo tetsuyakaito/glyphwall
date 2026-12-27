@@ -1,7 +1,7 @@
 //! GNU GPL v3 or later; Rust port of pinned Glyphfall renderer, motion draws, and Scene.
 use crate::{gl::*, shaders::Programs};
 use glyphfall_atlas::{
-    make_atlas,
+    make_atlas_bands,
     plan::{analyze_plan, scene_cut, Frame as View},
     Typeface,
 };
@@ -185,14 +185,22 @@ struct Strike {
 }
 impl Strike {
     fn new(font: &Path, cw: i32) -> Result<Self, String> {
-        let a = make_atlas(font, cw)?;
-        let w = (16 * (a.cw + 2 * a.pad)) as i32;
-        let h = (6 * (a.ch + 2 * a.pad)) as i32;
-        let atlas = Texture::alloc(w, h, R8, LINEAR, 1)?;
-        let table = Typeface::new(&a);
+        let mut atlas = None;
+        let glyphs = make_atlas_bands(font, cw, |y, w, h, bytes| {
+            if atlas.is_none() {
+                atlas = Some(Texture::alloc(w as i32, (6 * h) as i32, R8, LINEAR, 1)?);
+            }
+            // Rasterization does not touch GL; the texture stays bound between bands.
+            unsafe {
+                glTexSubImage2D(TEX_2, 0, 0, y as i32, w as i32, h as i32,
+                                RED, BYTE, bytes.as_ptr().cast());
+            }
+            Ok(())
+        })?;
+        let atlas = atlas.ok_or("No font atlas bands")?;
+        let table = Typeface::from_glyphs(&glyphs);
         let mut buf = Buffer(0);
         unsafe {
-            glTexSubImage2D(TEX_2, 0, 0, 0, w, h, RED, BYTE, a.pixels.as_ptr().cast());
             glGenBuffers(1, &mut buf.0);
             glBindBuffer(UBO, buf.0);
             glBufferData(

@@ -1,0 +1,13 @@
+[package]
+name = "glyphfall-windows-tray-host"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+glyphfall-windows-tray-policy = { path = "../windows-tray-policy" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation","Win32_Globalization","Win32_Graphics_Gdi","Win32_Security","Win32_Security_Authorization","Win32_Storage_FileSystem","Win32_System_LibraryLoader","Win32_System_RemoteDesktop","Win32_System_Threading","Win32_UI_Shell","Win32_UI_WindowsAndMessaging"] }

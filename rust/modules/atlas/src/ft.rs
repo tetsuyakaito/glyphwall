@@ -101,7 +101,7 @@ impl Drop for OwnedFace {
     }
 }
 
-pub(crate) fn draw(data: &[u8], name: &str, w: usize, a: &mut crate::Atlas) -> Result<(), String> {
+pub(crate) fn draw(data: &[u8], name: &str, w: usize, a: &mut crate::Atlas, mut sink: Option<&mut crate::BandSink<'_>>) -> Result<(), String> {
     // Buffer outlives the face; face is destroyed before library, including on error.
     let mut lib = ptr::null_mut();
     unsafe {
@@ -137,7 +137,8 @@ pub(crate) fn draw(data: &[u8], name: &str, w: usize, a: &mut crate::Atlas) -> R
             let slot = (*face.0).glyph;
             check(FT_Render_Glyph(slot, 0), "Glyph rasterization")?;
             let b = &(*slot).bitmap;
-            let base = (line * (k / 16) + pad) * stride + pitch * (k % 16) + pad;
+            let row = if sink.is_some() { 0 } else { k / 16 };
+            let base = (line * row + pad) * stride + pitch * (k % 16) + pad;
             let y0 = (0.72 * h as f64).round() as i64 - i64::from((*slot).top);
             for y in 0..b.rows {
                 let dest_y = y0 + i64::from(y);
@@ -156,6 +157,12 @@ pub(crate) fn draw(data: &[u8], name: &str, w: usize, a: &mut crate::Atlas) -> R
                 }
             }
             a.glyphs[k] = crate::measure(&a.pixels[base..], stride, w, h);
+            if k % 16 == 15 || k == 94 {
+                if let Some(emit) = sink.as_mut() {
+                    emit((k / 16) * line, stride, line, &a.pixels)?;
+                    if k != 94 { a.pixels.fill(0); }
+                }
+            }
         }
     }
     Ok(())

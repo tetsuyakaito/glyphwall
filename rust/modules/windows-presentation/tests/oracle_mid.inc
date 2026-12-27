@@ -1,0 +1,12 @@
+ };
+ std::unique_ptr<Impl> p;
+ std::vector<Output> outputs()const;
+ void begin(const std::string&);
+ void submit(const Target&);
+ void present(const std::string&);
+ bool visible()const;
+ std::string hostError()const;
+ uint64_t generation()const;
+ void retry();
+ void hide();
+};

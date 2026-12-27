@@ -1,11 +1,49 @@
-# Glyphfall Rust preview for Linux
+# Glyphfall Rust preview for Linux and Windows
 
-Build the command-line client and wallpaper daemon from this directory's crates.
-The default CMake build continues to use the C++ engine. The picker components
-here include Qt and C++ adapters. The Cargo command below builds the CLI and
-daemon only.
+Both platforms share the media clock, decoding, pixel transforms, motion,
+font atlas, rendering, settings and playlist code. The default CMake build
+continues to use C++. The Cargo builds cover the CLI and daemon. The picker
+still uses Qt and C++ adapters and needs separate desktop validation.
 
-## Build and check
+## Windows x64
+
+Use Rust 1.88 or later with the x86_64-pc-windows-gnu toolchain, Python 3,
+and a matching MSYS2 UCRT64 compiler, FreeType and FFmpeg development files.
+Put the compiler and runtime DLLs on PATH. When using a separate SDK, set
+GLYPHFALL_FFMPEG_INCLUDE and GLYPHFALL_FFMPEG_LIBDIR to its include and lib
+directories and add the library directory to RUSTFLAGS with -L native=PATH.
+
+From the repository root in PowerShell, run
+
+```powershell
+./rust/check-windows.ps1
+```
+
+The script builds `build-integration/debug/glyphfall.exe`, checks the WGL
+probe, runs component tests and checks the private stage verifier. It uses
+temporary test settings and does not start a wallpaper daemon. To check the
+binary version, run `./build-integration/debug/glyphfall.exe --version`.
+
+### Integration checkpoint
+
+The Windows modules come from the December 24 RAM and desktop resume
+candidate. The primary-display policy ignores windows verified to be behind
+the foreground Explorer desktop. Manual pause and explicit rules still apply.
+The shared renderer uploads six font bands using one scratch buffer. The
+decoder reuses RGBA storage for flips, half turns and square quarter turns.
+Rectangular axis swaps keep their separate output buffer.
+
+Edit the top-level crates under `rust/modules` for atlas, motion, media-clock
+and media-postprocess. Nested Cargo manifests point at those same library
+sources so existing build commands continue to work. Component notes on
+older recovery bundles describe earlier experiments. Use this guide for
+the integrated tree.
+
+Before release, verify native Linux playback, Windows Explorer ordering,
+game-to-desktop resume, the live picker Apply flow and installation. A
+successful capture does not exercise desktop placement or the live tray.
+
+## Linux build and check
 
 Use the [Linux build dependencies](../README.md#linux-quickstart) plus a current
 stable Rust toolchain and Cargo. Run these commands from the repository root.
