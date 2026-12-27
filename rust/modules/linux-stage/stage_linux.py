@@ -12,6 +12,9 @@ import subprocess
 import sys
 
 BASELINE = "0f116dcf5f874911bbeea8f7b94891472deda453"
+# The transition fix is newer than the pinned C++ assets.
+WIPE = "shaders/motion/wipe.frag"
+WIPE_SHA256 = "e96e37e8d7a689bdf57b2f2ebfda68d34c27fa330c736611eac4d955e1b0c768"
 ASSETS = (
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
@@ -84,6 +87,10 @@ def stage(reference, binary, destination):
         assets[name] = git(reference, "cat-file", "blob", f"{BASELINE}:{name}")
         if not assets[name]:
             raise ValueError(f"Pinned asset is empty: {name}")
+    shader = (Path(__file__).resolve().parents[3] / WIPE).read_bytes().replace(b"\r\n", b"\n")
+    if hashlib.sha256(shader).hexdigest() != WIPE_SHA256:
+        raise ValueError("Unexpected wipe shader revision")
+    assets[WIPE] = shader
     # Reserve atomically. No destination paths are ever reused or merged.
     destination.mkdir(mode=0o700)
     try:
@@ -107,6 +114,7 @@ def stage(reference, binary, destination):
                     "format_version": 1,
                     "architecture": "linux-x86_64-elf",
                     "resource_commit": BASELINE,
+                    "resource_overrides": {WIPE: WIPE_SHA256},
                     "resource_source_date_epoch": epoch,
                     "files": sorted(entries, key=lambda item: item["path"]),
                 },

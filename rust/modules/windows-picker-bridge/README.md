@@ -28,8 +28,16 @@ or point a staging check at the build tree and claim an all-Rust CLI pairing.
 Prove picker and Rust CLI provenance separately. The picker still expects a
 same-directory `glyphfall.exe` when launching and applies the pinned ownership
 checks for shutdown; behind-icons, native pipe, startup and installer behavior
-require approved native testing. `GF_TEST_HOME` remains fail-closed in the
-Rust wire library, so pinned native GUI tests are not enabled by this recipe.
+require approved native testing.
+
+For a private integration test, build both the Rust CLI and wire DLL with
+`--features windows-test-home` and configure CMake with
+`-DGF_NATIVE_PICKER_SMOKE=ON`. The `glyphfall-gui-live-smoke` target uses
+the checked-in QML test driver. Use a fresh absolute `GF_TEST_HOME` shared
+by both processes. The ordinary wire build rejects this override.
+The test invokes Preview and Apply on the supplied media path. Even with
+Qt rendering offscreen, Apply changes the live wallpaper through the daemon.
+Run only on an authorized test desktop and stop that daemon afterward.
 
 The Linux fixture tests this module's actual CMake source and link substitution
 against an ELF-only simulated Rust DLL and a real Qt Core/Concurrent event

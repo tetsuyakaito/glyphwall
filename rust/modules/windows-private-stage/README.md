@@ -1,5 +1,15 @@
 # Glyphfall Rust Windows recovery: private stage verification
 
+For the integrated wipe shader, add this top-level field to the private
+stage manifest. Use LF shader bytes exactly as recorded by Git.
+
+```json
+{"resource_overrides":{"shaders/motion/wipe.frag":"e96e37e8d7a689bdf57b2f2ebfda68d34c27fa330c736611eac4d955e1b0c768"}}
+```
+
+Without that field the original shader digest is required. All other
+resources keep their pinned reference hashes.
+
 This is a **source-only recipe and offline verifier**, not an installer or a
 release candidate. It cannot install, fetch, sign, publish, copy DLLs or
 promote an artifact. It never executes the PE files. The original

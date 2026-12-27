@@ -43,7 +43,28 @@ Before release, verify native Linux playback, Windows Explorer ordering,
 game-to-desktop resume, the live picker Apply flow and installation. A
 successful capture does not exercise desktop placement or the live tray.
 
+### Extended Windows checks
+
+Run `./rust/check-windows.ps1 -HD` with an FFmpeg executable that provides
+libx264 to compare decoded pixels, timestamps and durations for 210 frames
+across playback loops. Add `-GPU` on an OpenGL 4.3 machine to check offscreen
+WGL readback. Neither option attaches a window to Explorer.
+
 ## Linux build and check
+
+Run `bash rust/check-linux.sh` from the repository root on x86-64 Linux for
+the automated suite. It needs Rust, the Linux build dependencies, FFmpeg
+with libx264 and Mesa software EGL. It uses private XDG paths under
+`build-rust-linux`, tests real sequence-packet sockets and checks playback,
+resize timing and trace errors on offscreen surfaces.
+
+Use `bash rust/check-linux.sh --desktop` as an ordinary user to also test
+X11 on Xvfb, headless Sway and Niri nested on Xvfb. This needs Python,
+xorg-server-xvfb, xorg-xauth, sway, niri and libxkbcommon-x11 on Arch.
+These virtual displays leave your current desktop alone.
+
+The [CI workflow](../.github/workflows/rust.yml) runs the Linux suite and
+the Windows HD checks. It does not install the app or change a wallpaper.
 
 Use the [Linux build dependencies](../README.md#linux-quickstart) plus a current
 stable Rust toolchain and Cargo. Run these commands from the repository root.

@@ -136,6 +136,10 @@ fn resource_root() -> Result<PathBuf, String> {
         .to_owned())
 }
 fn config_path() -> Result<PathBuf, String> {
+    // Use exactly the same validated scope as the listener and picker.
+    if let Some(root) = glyphfall_wire::win_client::test_home_dir().map_err(|e| e.to_string())? {
+        return Ok(root.join("config.json"));
+    }
     let mut raw = [0u16; 260];
     let hr = unsafe {
         SHGetFolderPathW(
@@ -460,5 +464,21 @@ impl TrayPort for WindowsTray {
             playlist_count: status["playlist_count"].as_u64().unwrap_or_default()
                 .min(i32::MAX as u64) as i32,
         });
+    }
+}
+
+#[cfg(test)]
+mod scope_tests {
+    #[test]
+    #[ignore = "requires an isolated absolute GF_TEST_HOME"]
+    fn configuration_obeys_the_pipe_namespace() {
+        let home = std::path::PathBuf::from(std::env::var_os("GF_TEST_HOME").unwrap());
+        assert!(home.is_absolute());
+        let result = super::config_path();
+        if cfg!(feature = "windows-test-home") {
+            assert_eq!(result.unwrap(), home.join("config.json"));
+        } else {
+            assert!(result.unwrap_err().contains("windows-test-home"));
+        }
     }
 }

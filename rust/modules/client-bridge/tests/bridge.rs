@@ -14,8 +14,9 @@ struct Peer<'a> {
     poll_result: i32,
 }
 impl PacketIo for Peer<'_> {
-    fn send_packet(&self, packet: &[u8]) {
+    fn send_packet(&self, packet: &[u8]) -> Result<usize, String> {
         self.sent.replace(packet.to_vec());
+        Ok(packet.len())
     }
     fn poll_readable(&self, timeout: i32) -> i32 {
         self.timeout.set(timeout);

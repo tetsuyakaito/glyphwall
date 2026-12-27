@@ -166,6 +166,24 @@ class Stage(unittest.TestCase):
         self.ref["stage_reference_assets"][rel] = sha(data)
         self.assertFalse(self.verify()["release_eligible"])
 
+    def test_wipe_override_is_exact_and_opt_in(self):
+        self.unified()
+        self.ref["stage_reference_assets"][V.WIPE] = sha(b"legacy")
+        shader = (V.ROOT.parents[2] / V.WIPE).read_bytes().replace(b"\r\n", b"\n")
+        standalone = (V.ROOT.parent / "offscreen" / V.WIPE).read_bytes().replace(b"\r\n", b"\n")
+        self.assertEqual(shader, standalone)
+        self.write(V.WIPE, shader)
+        with self.assertRaisesRegex(ValueError, "Pinned resource differs"):
+            self.verify()
+        self.manifest["resource_overrides"] = {V.WIPE: V.WIPE_SHA256}
+        self.assertEqual(self.verify()["resource_overrides"], {V.WIPE: sha(shader)})
+        self.write(V.WIPE, b"modified")
+        with self.assertRaisesRegex(ValueError, "Pinned resource differs"):
+            self.verify()
+        self.manifest["resource_overrides"] = {V.WIPE: sha(b"modified")}
+        with self.assertRaisesRegex(ValueError, "Unrecognized resource override"):
+            self.verify()
+
     def test_unified_needs_png_import_even_if_png_is_staged(self):
         self.unified(linked_png=False)
         with self.assertRaisesRegex(ValueError, "primary import evidence.*libpng16-16"):

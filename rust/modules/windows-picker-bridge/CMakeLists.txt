@@ -48,7 +48,7 @@ message(STATUS "Hybrid picker build only. The original C++ sibling remains a bui
 option(GF_NATIVE_PICKER_SMOKE "Build the private native Qt smoke" OFF)
 if(GF_NATIVE_PICKER_SMOKE)
   find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Concurrent Svg)
-  add_executable(glyphfall-gui-live-smoke "${CMAKE_BINARY_DIR}/../GuiLiveSmoke.cpp")
+  add_executable(glyphfall-gui-live-smoke tests/GuiLiveSmoke.cpp)
   target_compile_features(glyphfall-gui-live-smoke PRIVATE cxx_std_20)
   target_link_libraries(glyphfall-gui-live-smoke PRIVATE gf_picker Qt6::QuickControls2)
   file(GLOB smoke_qml "${ref}/gui/*.qml" "${ref}/gui/icons/*.svg")

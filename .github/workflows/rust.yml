@@ -1,0 +1,59 @@
+name: Rust integration
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['rust/**', 'fonts/**', 'shaders/**', 'examples/media/**', 'tests/integration/**', 'visual/fixtures.py', '.github/workflows/rust.yml']
+  push:
+    branches: [rust, rust-windows-integration]
+    paths: ['rust/**', 'fonts/**', 'shaders/**', 'examples/media/**', 'tests/integration/**', 'visual/fixtures.py', '.github/workflows/rust.yml']
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm --needed git rust wayland libglvnd libepoxy freetype2 ffmpeg libpng libx11 libxext libxfixes libxrandr mesa python python-pillow xorg-server-xvfb xorg-xauth sway niri libxkbcommon-x11
+      - uses: actions/checkout@v4
+      - name: Check release build, virtual desktops and visual regressions
+        run: |
+          useradd --create-home --shell /bin/bash glyphtest
+          # Run compositors without root privileges or access to checkout credentials.
+          mkdir /home/glyphtest/source
+          git -c safe.directory="$GITHUB_WORKSPACE" archive HEAD > /tmp/glyphfall-src.tar
+          tar xf /tmp/glyphfall-src.tar -C /home/glyphtest/source
+          chown -R glyphtest:glyphtest /home/glyphtest/source
+          runuser -u glyphtest -- bash -ec '
+            cd /home/glyphtest/source
+            export LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2 EGL_PLATFORM=surfaceless
+            bash rust/check-linux.sh --desktop
+            export GLYPHFALL_ROOT="$PWD"
+            python visual/fixtures.py build-rust-linux/media
+            python tests/integration/check.py build-rust-linux/target/release/glyphfall build-rust-linux/media build-rust-linux/frames
+          '
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: msys2/setup-msys2@v2
+        id: msys
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-ffmpeg mingw-w64-ucrt-x86_64-freetype
+      - shell: pwsh
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          if ($LASTEXITCODE) { throw "GNU Rust installation failed" }
+          $env:RUSTUP_TOOLCHAIN = 'stable-x86_64-pc-windows-gnu'
+          $sdk = '${{ steps.msys.outputs.msys2-location }}\ucrt64'
+          $env:PATH = "$sdk\bin;$env:PATH"
+          $env:GLYPHFALL_FFMPEG_INCLUDE = "$sdk\include"
+          $env:GLYPHFALL_FFMPEG_LIBDIR = "$sdk\lib"
+          $env:RUSTFLAGS = "-L native=$sdk\lib"
+          ./rust/check-windows.ps1 -HD
