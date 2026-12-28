@@ -16,3 +16,6 @@ glyphfall-primary-engine = {path="../windows-engine"}
 glyphfall-win-present = {path="../windows-presentation"}
 glyphfall-offscreen = {path="../offscreen"}
 windows-sys = {version="=0.61.2",features=["Win32_Foundation","Win32_Security","Win32_Security_Authorization","Win32_Storage_FileSystem","Win32_System_Threading","Win32_System_Power","Win32_System_RemoteDesktop","Win32_System_LibraryLoader","Win32_UI_WindowsAndMessaging","Win32_Graphics_Gdi","Win32_System_Diagnostics_Debug","Win32_System_Diagnostics_ToolHelp","Win32_UI_Accessibility","Win32_Globalization","Win32_Graphics_Dwm"]}
+
+[features]
+windows-test-home = ["glyphfall-wire/windows-test-home"]

@@ -19,3 +19,6 @@ serde_json = "=1.0.157"
 glyphfall-wire = { path = "../control-wire" }
 glyphwall-capture-native = { path = "../capture-run/native" }
 glyphfall-windows-daemon = { path = "../windows-daemon" }
+
+[features]
+windows-test-home = ["glyphfall-wire/windows-test-home", "glyphfall-windows-daemon/windows-test-home"]

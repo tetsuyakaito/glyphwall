@@ -11,7 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
-from stage_linux import ASSETS, BASELINE
+from stage_linux import ASSETS, BASELINE, WIPE, WIPE_SHA256
 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument("reference",type=Path)
@@ -39,6 +39,7 @@ def stage(dest, ref=root, exe=binary, *, ok=True):
 def verify(prefix):
     manifest=json.loads((prefix/"stage-manifest.json").read_bytes())
     assert manifest["resource_commit"]==BASELINE
+    assert manifest["resource_overrides"]=={WIPE: WIPE_SHA256}
     files={f["path"]:f for f in manifest["files"]}
     assert sorted(files)==sorted(["bin/glyphfall",*ASSETS])
     assert sorted(p.relative_to(prefix).as_posix() for p in prefix.rglob("*") if p.is_file())==sorted([*files,"stage-manifest.json"])
@@ -48,7 +49,10 @@ def verify(prefix):
         src=binary.read_bytes() if rel=="bin/glyphfall" else subprocess.check_output(
             ["git","-C",root,"cat-file","blob",f"{BASELINE}:{rel}"]
         )
-        assert data==src,rel
+        if rel == WIPE:
+            assert hash_bytes(data)==WIPE_SHA256 and data!=src
+        else:
+            assert data==src,rel
         assert metadata["sha256"]==hash_bytes(data)
         assert p.stat().st_size==metadata["bytes"]
         assert stat.S_IMODE(p.stat().st_mode)==int(metadata["mode"],8)
@@ -111,6 +115,6 @@ with tempfile.TemporaryDirectory(prefix="glyphwall-linux-stage-proof-") as works
     with (out_b/"frames.csv").open() as f:
         rows_b=[row[:7] for row in csv.reader(f)]
     assert rows_a==rows_b and len(rows_b)==3
-    print("17 staged payload files verified against the input ELF and pinned Git blobs; manifests reproduced.")
+    print("17 staged payload files verified against the input ELF and pinned assets including the wipe override; manifests reproduced.")
     print("Existing destination and dangling symlink, invalid ELF and missing pinned repository correctly refused.")
     print(f"Relocated bin/glyphfall: version/help, automatic original-resource lookup, 2 identical PNGs + 2 identical grids, 2 deterministic CSV rows ({b['gpu']}).")

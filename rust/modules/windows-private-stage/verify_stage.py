@@ -12,6 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 PIN = "0f116dcf5f874911bbeea8f7b94891472deda453"
+WIPE = "shaders/motion/wipe.frag"
+WIPE_SHA256 = "e96e37e8d7a689bdf57b2f2ebfda68d34c27fa330c736611eac4d955e1b0c768"
 SEGMENT = re.compile(r"[A-Za-z0-9_.@+ -]+")
 SHA = re.compile(r"[0-9a-f]{64}")
 RESERVED = re.compile(r"(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)", re.I)
@@ -162,6 +164,11 @@ def verify(stage, manifest_path, *, reparse=False):
     profile = manifest.get("profile")
     if profile not in PROFILES or manifest.get("reference_commit") != PIN:
         fail("Invalid profile or C++ reference commit")
+    # Keep legacy manifests tied to their original, immutable resource set.
+    overrides = manifest.get("resource_overrides", {})
+    if overrides not in ({}, {WIPE: WIPE_SHA256}):
+        fail("Unrecognized resource override")
+    pinned = ref["stage_reference_assets"] | overrides
     source = manifest.get("source_archive_sha256")
     if not isinstance(source, str) or not SHA.fullmatch(source):
         fail("Record a separate recovered Rust source archive SHA-256")
@@ -171,14 +178,14 @@ def verify(stage, manifest_path, *, reparse=False):
     for name in entries:
         safe_path(name)
     actual = inventory(stage)
-    missing = (PROFILES[profile] | ref["stage_reference_assets"].keys() | entries.keys()) - actual.keys()
+    missing = (PROFILES[profile] | pinned.keys() | entries.keys()) - actual.keys()
     extra = actual.keys() - entries.keys()
     if missing or extra:
         fail(f"Stage inventory differs; missing={sorted(missing)} extra={sorted(extra)}")
     if profile == "unified-cli":
         # This is a private CLI-only layout, not a hybrid GUI stage. Checking
         # only the known picker filenames would miss additional Qt/QML plugins.
-        allowed = {UNIFIED} | ref["stage_reference_assets"].keys()
+        allowed = {UNIFIED} | pinned.keys()
         for name in sorted(actual.keys() - allowed):
             module = name.lower()
             owner = entries[name].get("owner")
@@ -196,7 +203,7 @@ def verify(stage, manifest_path, *, reparse=False):
         hash_ = digest(p)
         if hash_ != record["sha256"] or p.stat().st_size != record["bytes"]:
             fail(f"File SHA-256 or size mismatch: {name}")
-        if name in ref["stage_reference_assets"] and ref["stage_reference_assets"][name] != hash_:
+        if name in pinned and pinned[name] != hash_:
             fail(f"Pinned resource differs: {name}")
 
         leaf = p.name.lower()
@@ -256,6 +263,7 @@ def verify(stage, manifest_path, *, reparse=False):
         fail(f"Unresolved static or delay imports at application root: {absent}")
     return {
         "reference_commit": PIN, "profile": profile, "rust_source_archive_sha256_recorded": source,
+        "resource_overrides": overrides,
         "files_verified": len(actual), "pe_headers_verified": len(edges),
         "import_evidence": "parsed_against_candidate" if reparse else "asserted_manifest_not_reparsed",
         "known_ffmpeg_dlls": sorted(FFMPEG & by_basename.keys()),

@@ -8,5 +8,10 @@ void main() {
     float tooth = (hash(cell, 13u)-.5)*min(.055, 3.5/gridB.x);
     if (hash(cell, 14u) > .94) tooth += min(.06, 4.0/gridB.x);
     float age = time - (.03 + delay + .89*x + tooth);
-    color = vec4(age < 0.0 ? first(p) : second(p, age < .105), 1.0);
+    // Select the glyph before compositing so both sides use the same
+    // background blend as a still frame, including on Mesa D3D12.
+    vec4 letter = age < 0.0
+        ? ink(cellsA, atlasA, gridA, p, false)
+        : ink(cellsB, atlasB, gridB, p, age < .105);
+    color = vec4(paper(letter), 1.0);
 }

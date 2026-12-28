@@ -91,7 +91,7 @@ impl ServerPeer {
     /// Send one already-serialized response. Oversized responses are replaced
     /// with the original compact error JSON. As in C++, send errors are ignored.
     pub fn reply(&self, body: &[u8]) {
-        send_bounded(&self.0, body);
+        let _ = send_bounded(&self.0, body);
     }
 }
 

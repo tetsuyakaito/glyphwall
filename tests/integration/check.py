@@ -106,15 +106,18 @@ def stills():
     for x, y in positions:
         assert abs(x-549) < 24 and abs(y-434) < 48
     for direction in ("left-to-right", "right-to-left"):
-        wipe, _ = capture(direction, sky, red, [0, .6, 1.25, 2.8], "--transition", "wipe", "--direction", direction)
+        wipe, _ = capture(direction, sky, red, [0, .001, .6, 1.25, 2.8], "--transition", "wipe", "--direction", direction)
         same(wipe(0), old)
-        same(wipe(2), fall(4))
-        same(wipe(3), fall(9))
+        # At 1 ms the wipe shader runs but the first glyph has not changed.
+        # Every pixel must still match the outgoing still shader exactly.
+        same(wipe(1), old)
+        same(wipe(3), fall(4))
+        same(wipe(4), fall(9))
         sides = [(0, 0, 288, 1080), (1632, 0, 1920, 1080)]
         if direction == "right-to-left":
             sides.reverse()
         for box, expected in zip(sides, [fall(4), old]):
-            same(wipe(1).crop(box), expected.crop(box))
+            same(wipe(2).crop(box), expected.crop(box))
     instant, _ = capture("zero", sky, red, [0], "--duration-ms", "0")
     same(instant(0), fall(9))
     blank, _ = capture("spaces", sky, red, beats, "--spaces")

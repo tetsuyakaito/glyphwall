@@ -3,11 +3,13 @@
 Source-only composition for the recovered Windows x64 primary-output engine.
 It uses the post-present timing fix, private WGL drawable, native FFmpeg and
 the original Windows wallpaper host port. The control endpoint is the
-**unchanged** Bundle 15 `win_listener::PipeListener` with the recovered
-same-logon DACL, same-session admission, original message size bounds,
-listener mutex and first-instance check. It binds the ordinary project
-endpoint only. No weaker or alternate endpoint is enabled; the unimplemented
-`GF_TEST_HOME` pipe namespace continues to fail closed.
+`win_listener::PipeListener` with same-logon access control, same-session
+admission, message size bounds, a listener mutex and a first-instance check.
+The default build rejects a nonempty `GF_TEST_HOME`. Private builds with
+`--features windows-test-home` use the same absolute test directory for the
+pipe namespace, configuration, performance profile and session state.
+The tray stays disabled in that mode. An isolated daemon can still change
+the live desktop when a client applies a wallpaper.
 
 This daemon includes folder history and timed rotation. When run on its
 native host it may save user-specific `playlist.json` and `session.json`.

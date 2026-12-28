@@ -1,5 +1,6 @@
-#![cfg(unix)]
-use std::{path::{Path,PathBuf},sync::Arc,thread,time::{Duration,Instant}};
+#[cfg(target_os="linux")]
+use std::path::Path;
+use std::{path::PathBuf,sync::Arc,thread,time::{Duration,Instant}};
 use glyphfall_media_native::{open,stream};
 fn wait<F,T>(mut poll:F)->T where F:FnMut()->Option<T>{
     let end=Instant::now()+Duration::from_secs(15);
@@ -31,6 +32,7 @@ fn movie_async_stall_and_sync_oracle(){
     assert_eq!(asynchronous.fps(),sync.fps());
     assert!(!asynchronous.still());
 }
+#[cfg(target_os="linux")]
 #[test]
 #[ignore="requires pinned C++ repository's media fixture directory"]
 fn still_holds_and_cancel_closes_descriptor(){

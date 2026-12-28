@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Parsed CLI -> native Linux transport -> parsed status/command result.
-use glyphfall_linux_transport::{request_via, Client, PacketIo};
+use glyphfall_linux_transport::{request_via, PacketIo};
 use glyphfall_wire::{
     decode_packet, encode_error, encode_request, frame_serialized_reply, request_arguments,
     require_client_command, Transport,
 };
-use glyphwall_cli::{absolute_utf8, control_arguments, CliError};
+use glyphwall_cli::{control_arguments, CliError};
 use glyphwall_settings::Options;
 use serde_json::Value;
 
@@ -17,9 +17,14 @@ pub enum Reply {
 
 /// Run the client after CLI parsing and resource-root resolution (src/main.cpp).
 /// Open the socket before path forwarding, as in the original Linux client.
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    target_pointer_width = "64"
+))]
 pub fn execute(options: &Options) -> Result<Reply, CliError> {
-    let sock = Client::open(false).map_err(CliError::Runtime)?;
-    with_peer(options, &sock, absolute_utf8)
+    let sock = glyphfall_linux_transport::Client::open(false).map_err(CliError::Runtime)?;
+    with_peer(options, &sock, glyphwall_cli::absolute_utf8)
 }
 
 /// The peer can be substituted to test the real cross-crate envelope without
