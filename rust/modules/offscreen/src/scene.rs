@@ -122,6 +122,9 @@ impl Default for Settings {
     }
 }
 impl Settings {
+    fn needs_outgoing_frame(&self) -> bool {
+        self.effect != Effect::None && self.duration_ms > 0
+    }
     fn motion(&self) -> MotionSettings {
         MotionSettings {
             effect: self.effect,
@@ -864,7 +867,8 @@ impl<'g> Scene<'g> {
         // A second interruption can recycle the previous snapshot, but
         // only once commit has validated the ticket. Preparation may fail
         // or be abandoned, and must leave the visible transition intact.
-        let spare = if self.active.is_some() && self.last.cells != 0
+        let spare = if s.needs_outgoing_frame()
+            && self.active.is_some() && self.last.cells != 0
             && self.state.t < 2.7 && self.frozen.is_none()
         {
             Some(Target::new(self.size)?)
@@ -887,7 +891,14 @@ impl<'g> Scene<'g> {
             return Err("Prepared renderer does not belong to the current scene revision".into());
         }
         let Prepared { settings, renderer, spare, .. } = prepared;
-        if self.active.is_some() && self.last.cells != 0 {
+        // Instant switches start at the steady stage, so no draw can sample
+        // an outgoing frame. Retain the visible scene until ticket validation.
+        if !settings.needs_outgoing_frame() {
+            self.old = Grid::empty();
+            self.first = Grid::empty();
+            self.retiring = None;
+            self.frozen = None;
+        } else if self.active.is_some() && self.last.cells != 0 {
             if self.state.t >= 2.7 {
                 self.old = self.last;
                 self.frozen = None;
@@ -1041,6 +1052,40 @@ mod dual_resource_tests {
                 assert_eq!(cells.iter().all(|&c| c == 0.), clear, "value {value}");
             }
             renderer.analyze(&mut shared, size, 32, &Settings::default()).unwrap();
+        }
+    }
+
+    #[test]
+    #[ignore = "requires an isolated OpenGL 4.3 context"]
+    fn instant_switch_skips_snapshot_and_preserves_stale_ticket_safety() {
+        let ctx = Offscreen::new().unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let size = Size { w: 320, h: 200 };
+        let pool = ScenePool::new(&ctx, root);
+        let mut scene = Scene::new_with_pool(&pool, size).unwrap();
+        let mut reference = Scene::new_with_pool(&pool, size).unwrap();
+        let pic = Rc::new(Frame::from_owned(320, 200, 1., vec![255; 320 * 200 * 4]));
+        for (effect, duration_ms) in [(Effect::None, 1000), (Effect::Wipe, 0), (Effect::Fall, 0)] {
+            scene.handoff(pic.clone(), Settings::default()).unwrap();
+            scene.draw(pic.clone(), 0.2).unwrap();
+            let settings = Settings { effect, duration_ms, mono: true, ..Settings::default() };
+            let original = scene.front.tex.0;
+            let stale = scene.prepare(pic.clone(), settings.clone()).unwrap();
+            assert!(stale.spare.is_none());
+            scene.draw(pic.clone(), 0.3).unwrap();
+            let before = scene.rgba_readback(false).unwrap();
+            assert!(scene.commit(stale).is_err());
+            assert!(scene.rgba_readback(false).unwrap() == before);
+            let ticket = scene.prepare(pic.clone(), settings.clone()).unwrap();
+            assert!(ticket.spare.is_none());
+            scene.commit(ticket).unwrap();
+            assert_eq!(scene.front.tex.0, original);
+            assert!(scene.frozen.is_none() && scene.retiring.is_none());
+            scene.draw(pic.clone(), 0.).unwrap();
+            reference.handoff(pic.clone(), settings).unwrap();
+            reference.draw(pic.clone(), 0.).unwrap();
+            assert!(scene.rgba_readback(false).unwrap() == reference.rgba_readback(false).unwrap());
+            assert!(scene.capture_grids().unwrap() == reference.capture_grids().unwrap());
         }
     }
 
