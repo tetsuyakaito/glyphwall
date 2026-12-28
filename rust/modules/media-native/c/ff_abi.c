@@ -85,7 +85,10 @@ void gf_native_free(Native* n) {
     av_free(n);
 }
 
-int gf_native_open(Native** out,const NativePathUnit* path,int(*stop)(void*),void* opaque,const char** step) {
+#ifdef GF_D3D11
+#include "d3d11.inc"
+#endif
+int gf_native_open(Native** out,const NativePathUnit* path,int(*stop)(void*),void* opaque,const char** step,int hardware) {
     *out=av_mallocz(sizeof(Native));
     Native* n=*out;
     *step="Allocate media state";
@@ -162,6 +165,14 @@ int gf_native_open(Native** out,const NativePathUnit* path,int(*stop)(void*),voi
 #endif
     n->codec->max_pixels=4096LL*8192;
     n->codec->err_recognition=AV_EF_EXPLODE|AV_EF_CRCCHECK;
+    if(hardware){
+#ifdef GF_D3D11
+        *step="Create D3D11 video decoder";
+        if((r=configure_d3d11(n->codec,decoder))<0)return r;
+#else
+        return AVERROR(ENOSYS);
+#endif
+    }
     *step="Open video decoder";
     return avcodec_open2(n->codec,decoder,NULL);
 }

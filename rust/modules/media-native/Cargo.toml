@@ -8,3 +8,10 @@ build = "build.rs"
 [dependencies]
 glyphfall-media-clock = { path = "media-clock" }
 glyphfall-media-postprocess = { path = "media-postprocess" }
+
+[features]
+experimental-d3d11 = []
+
+[[example]]
+name = "surface-probe"
+required-features = ["experimental-d3d11"]

@@ -27,6 +27,9 @@ fn native_path(path: &Path) -> Result<Vec<u16>, String> {
     Ok(name)
 }
 
+#[cfg(all(windows, feature="experimental-d3d11"))]
+pub mod d3d11;
+
 enum Native {}
 enum AvFrame {}
 
@@ -39,7 +42,7 @@ struct PixelInfo {
 }
 extern "C" {
     fn gf_native_free(n:*mut Native);
-    fn gf_native_open(n:*mut *mut Native,path:*const NativePathUnit,stop:extern "C" fn(*mut c_void)->c_int,cancel:*mut c_void,step:*mut *const c_char)->c_int;
+    fn gf_native_open(n:*mut *mut Native,path:*const NativePathUnit,stop:extern "C" fn(*mut c_void)->c_int,cancel:*mut c_void,step:*mut *const c_char,hardware:c_int)->c_int;
     fn gf_native_timing(n:*mut Native)->Timing;
     fn gf_native_receive(n:*mut Native,f:*mut AvFrame)->c_int;
     fn gf_native_send(n:*mut Native,drain:c_int)->c_int;
@@ -113,10 +116,13 @@ pub struct NativeSource {
 }
 impl NativeSource {
     fn open(path:&Path,display_as:&Path,stop:Arc<AtomicBool>)->Result<Self,String>{
+        Self::open_backend(path,display_as,stop,false)
+    }
+    fn open_backend(path:&Path,display_as:&Path,stop:Arc<AtomicBool>,hardware:bool)->Result<Self,String>{
         let name=native_path(path)?;
         let mut state=ptr::null_mut();
         let mut step=ptr::null();
-        let code=unsafe{gf_native_open(&mut state,name.as_ptr(),stop_callback,Arc::as_ptr(&stop) as *mut c_void,&mut step)};
+        let code=unsafe{gf_native_open(&mut state,name.as_ptr(),stop_callback,Arc::as_ptr(&stop) as *mut c_void,&mut step,hardware.into())};
         if code<0 {
             unsafe{gf_native_free(state)};
             let action=operation(step,"Open media");

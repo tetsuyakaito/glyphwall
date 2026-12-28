@@ -20,6 +20,10 @@ fn main(){
     let out=PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let mut cc=Command::new(override_tool("CC",&target,cc_name));
     cc.args(["-O2","-std=c11","-Wall","-Wextra"]);
+    if win && env::var_os("CARGO_FEATURE_EXPERIMENTAL_D3D11").is_some() {
+        cc.arg("-DGF_D3D11");
+        println!("cargo:rerun-if-changed=c/d3d11.inc");
+    }
     if !win{cc.args(["-D_GNU_SOURCE","-fPIC"]);}
     if let Some(inc)=env::var_os("GLYPHFALL_FFMPEG_INCLUDE"){cc.arg("-I").arg(inc);}
     assert!(cc.args(["-c","c/ff_abi.c","-o"]).arg(out.join("ff_abi.o")).status().unwrap().success());
