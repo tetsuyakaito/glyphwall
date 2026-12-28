@@ -183,6 +183,8 @@ fn load_settings(o: &Options) -> Result<Settings, String> {
 }
 struct NativeDisplay {
     desktop: Presentation<Native>,
+    #[cfg(feature = "direct-wgl")]
+    direct: bool,
     last_output: Option<(i32, i32)>,
     present_ms: f64,
 }
@@ -190,6 +192,8 @@ impl NativeDisplay {
     fn new() -> Result<Self, String> {
         Ok(Self {
             desktop: Presentation::desktop()?,
+            #[cfg(feature = "direct-wgl")]
+            direct: env::var_os("GLYPHFALL_DIRECT").as_deref() == Some(std::ffi::OsStr::new("1")),
             last_output: None,
             present_ms: 0.,
         })
@@ -209,6 +213,13 @@ impl Display<scene::Scene<'_>> for NativeDisplay {
         self.desktop.begin();
     }
     fn submit(&mut self, s: &scene::Scene<'_>, size: (i32, i32)) -> Result<(), String> {
+        #[cfg(feature = "direct-wgl")]
+        if self.direct {
+            return self.desktop.submit(size, BgraFrame::Direct {
+                draw: &mut || s.blit_current_backbuffer(),
+                fallback: &mut |out| s.bgra_readback_into(out),
+            });
+        }
         self.desktop.submit(
             size,
             BgraFrame::Readback(&mut |out| s.bgra_readback_into(out)),

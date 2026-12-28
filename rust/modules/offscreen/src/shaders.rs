@@ -82,6 +82,11 @@ impl<'a> Program<'a> {
             Ok(out)
         }
     }
+    pub(crate) fn surface_cut(ctx: &'a Offscreen) -> Result<Self,String> {
+        let path=Path::new("surface-cut.comp");
+        let shader=Shader::compile(GL_COMPUTE_SHADER,include_bytes!("surface-cut.comp"),path)?;
+        Self::link(ctx,&[shader],path)
+    }
     fn compute(ctx: &'a Offscreen, path: &Path) -> Result<Self, String> {
         Self::link(
             ctx,

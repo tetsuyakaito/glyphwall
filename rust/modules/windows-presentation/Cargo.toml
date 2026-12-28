@@ -15,3 +15,6 @@ test = false
 name = "presentation-native-link"
 path = "src/native_link.rs"
 test = false
+
+[features]
+direct-wgl = []

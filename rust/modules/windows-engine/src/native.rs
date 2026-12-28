@@ -22,8 +22,63 @@ pub struct Frame {
     pts: f64,
 }
 pub struct Feed {
-    timing: Stream<Pixels>,
+    timing: Option<Stream<Pixels>>,
+    #[cfg(all(windows, feature = "experimental-d3d11"))]
+    gpu: Option<SurfaceFeed>,
     old: Option<(Weak<Sample>, Frame)>,
+}
+#[cfg(all(windows, feature = "experimental-d3d11"))]
+use glyphfall_media_native::d3d11;
+#[cfg(all(windows, feature = "experimental-d3d11"))]
+struct SurfaceFeed {
+    timing: Stream<d3d11::Texture>,
+    path: PathBuf,
+    bridge: Option<Rc<std::cell::RefCell<d3d11::Bridge>>>,
+    old: Option<(Weak<Decoded<d3d11::Texture>>, Frame)>,
+    failed: Rc<std::cell::Cell<bool>>,
+}
+#[cfg(all(windows, feature = "experimental-d3d11"))]
+impl SurfaceFeed {
+    fn frame(&mut self, time: f64) -> Result<Option<Frame>, String> {
+        let error = self.timing.error();
+        if !error.is_empty() {
+            return Err(error);
+        }
+        if self.failed.get() {
+            return Err("GPU upload failed".into());
+        }
+        let Some(f) = self.timing.at(time) else {
+            return Ok(None);
+        };
+        let id = Arc::downgrade(&f);
+        if let Some((prev, frame)) = &self.old {
+            if Weak::ptr_eq(prev, &id) {
+                return Ok(Some(frame.clone()));
+            }
+        }
+        if self.bridge.is_none() {
+            let b = d3d11::Bridge::new(&f.pixels)?;
+            self.bridge = Some(Rc::new(std::cell::RefCell::new(b)));
+            eprintln!("Glyphfall D3D11VA/WGL active");
+        }
+        let bridge = self.bridge.as_ref().unwrap().clone();
+        let failed = self.failed.clone();
+        let (w, h) = f.pixels.size;
+        let pts = f.pts;
+        let pic = scene::Frame::from_surface(w, h, f.pixels.sar, move |dst| {
+            let result = bridge.borrow_mut().upload(&f.pixels, dst);
+            if result.is_err() {
+                failed.set(true);
+            }
+            result
+        });
+        let out = Frame {
+            pic: Rc::new(pic),
+            pts,
+        };
+        self.old = Some((id, out.clone()));
+        Ok(Some(out))
+    }
 }
 pub struct GpuMedia<'g> {
     pub gl: &'g Offscreen,
@@ -52,15 +107,56 @@ impl<'g> Backend for GpuMedia<'g> {
     type Frame = Frame;
     type Scene = scene::Scene<'g>;
     fn open(&mut self, path: &Path, start: f64) -> Result<Feed, String> {
+        #[cfg(all(windows, feature = "experimental-d3d11"))]
+        if std::env::var_os("GLYPHFALL_D3D11").as_deref() == Some(std::ffi::OsStr::new("1"))
+            && path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("mp4"))
+        {
+            if let Ok(timing) = d3d11::stream(path, start) {
+                let gpu = SurfaceFeed {
+                    timing,
+                    path: path.to_owned(),
+                    bridge: None,
+                    old: None,
+                    failed: Default::default(),
+                };
+                return Ok(Feed {
+                    timing: None,
+                    old: None,
+                    gpu: Some(gpu),
+                });
+            }
+        }
         let timing = glyphfall_media_native::stream(path, start).map_err(|e| e.to_string())?;
-        Ok(Feed { timing, old: None })
+        Ok(Feed {
+            timing: Some(timing),
+            old: None,
+            #[cfg(all(windows, feature = "experimental-d3d11"))]
+            gpu: None,
+        })
     }
     fn frame(&mut self, s: &mut Feed, time: f64) -> Result<Option<Frame>, String> {
-        let e = s.timing.error();
+        #[cfg(all(windows, feature = "experimental-d3d11"))]
+        if let Some(gpu) = &mut s.gpu {
+            match gpu.frame(time) {
+                Ok(frame) => return Ok(frame),
+                Err(e) => {
+                    eprintln!("Glyphfall GPU fallback: {e}");
+                    s.timing = Some(
+                        glyphfall_media_native::stream(&gpu.path, time)
+                            .map_err(|e| e.to_string())?,
+                    );
+                    s.gpu = None;
+                }
+            }
+        }
+        let timing = s.timing.as_ref().unwrap();
+        let e = timing.error();
         if !e.is_empty() {
             return Err(e);
         }
-        let Some(f) = s.timing.at(time) else {
+        let Some(f) = timing.at(time) else {
             return Ok(None);
         };
         let id = Arc::downgrade(&f);
@@ -87,10 +183,18 @@ impl<'g> Backend for GpuMedia<'g> {
         Rc::ptr_eq(&a.pic, &b.pic)
     }
     fn still(&self, s: &Feed) -> bool {
-        s.timing.still()
+        #[cfg(all(windows, feature = "experimental-d3d11"))]
+        if let Some(gpu) = &s.gpu {
+            return gpu.timing.still();
+        }
+        s.timing.as_ref().unwrap().still()
     }
     fn fps(&self, s: &Feed) -> f64 {
-        s.timing.fps()
+        #[cfg(all(windows, feature = "experimental-d3d11"))]
+        if let Some(gpu) = &s.gpu {
+            return gpu.timing.fps();
+        }
+        s.timing.as_ref().unwrap().fps()
     }
     fn scene(&mut self, (w, h): Size, f: &Frame, s: Settings) -> Result<Self::Scene, String> {
         let mut scene = scene::Scene::new(self.gl, &self.root, scene::Size { w, h })?;
@@ -225,5 +329,95 @@ pub mod windows {
         fn retry(&mut self) {
             self.0.retry();
         }
+    }
+}
+
+#[cfg(all(test, windows, feature = "experimental-d3d11"))]
+mod surface_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn hardware(path: &Path) -> Feed {
+        Feed {
+            timing: None,
+            old: None,
+            gpu: Some(SurfaceFeed {
+                timing: d3d11::stream(path, 0.).unwrap(),
+                path: path.to_owned(),
+                bridge: None,
+                old: None,
+                failed: Default::default(),
+            }),
+        }
+    }
+
+    fn wait(b: &mut GpuMedia<'_>, feed: &mut Feed, t: f64, pts: f64) -> Frame {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(f) = b.frame(feed, t).unwrap() {
+                if (f.pts - pts).abs() < 1e-7 {
+                    return f;
+                }
+            }
+            assert!(Instant::now() < until, "frame timeout at {t}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires WGL interop, D3D11VA and GLYPHFALL_FIXTURES"]
+    fn compare_fall_grids_loop_and_device_fallback() {
+        let fixtures = PathBuf::from(std::env::var_os("GLYPHFALL_FIXTURES").unwrap());
+        let path = fixtures.join("motion.mp4");
+        let ctx = Offscreen::new().unwrap();
+        let mut b = GpuMedia {
+            gl: &ctx,
+            root: fixtures.parent().unwrap().parent().unwrap().to_owned(),
+        };
+        let mut hw = hardware(&path);
+        let mut sw = Feed {
+            timing: Some(glyphfall_media_native::stream(&path, 0.).unwrap()),
+            old: None,
+            gpu: None,
+        };
+        let mut reference = glyphfall_media_native::open(&path).unwrap();
+        let mut scenes = None;
+        let settings = Settings {
+            effect: Effect::Fall,
+            duration_ms: 1600,
+            mono: true,
+            rtl: true,
+            ..Settings::default()
+        };
+        for i in 0..96 {
+            let t = i as f64 / 30.;
+            let pts = reference.at(t).unwrap().pts;
+            let a = wait(&mut b, &mut hw, t, pts);
+            assert!(hw.gpu.is_some(), "unexpected software fallback");
+            let c = wait(&mut b, &mut sw, t, pts);
+            let (left, right) = scenes.get_or_insert_with(|| {
+                (
+                    b.scene((640, 400), &a, settings).unwrap(),
+                    b.scene((640, 400), &c, settings).unwrap(),
+                )
+            });
+            b.draw(left, &a, t).unwrap();
+            b.draw(right, &c, t).unwrap();
+            assert!(
+                left.capture_grids().unwrap() == right.capture_grids().unwrap(),
+                "grid mismatch {i}"
+            );
+            assert!(
+                left.rgba_readback(false).unwrap() == right.rgba_readback(false).unwrap(),
+                "pixel mismatch {i}"
+            );
+        }
+        // A failed upload requests software decoding at the current playback time.
+        hw.gpu.as_ref().unwrap().failed.set(true);
+        let t = 3.2;
+        let pts = reference.at(t).unwrap().pts;
+        let f = wait(&mut b, &mut hw, t, pts);
+        assert!(hw.gpu.is_none());
+        assert_eq!(f.pic.rgba(), reference.at(t).unwrap().pixels.rgba);
     }
 }

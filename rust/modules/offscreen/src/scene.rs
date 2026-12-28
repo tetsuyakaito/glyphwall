@@ -46,7 +46,9 @@ pub struct Size {
     pub w: i32,
     pub h: i32,
 }
+type SurfaceUpload = dyn Fn(u32) -> Result<(), String>;
 enum RgbaStorage {
+    External(Box<SurfaceUpload>),
     Owned(Vec<u8>),
     Shared(Box<dyn AsRef<[u8]>>),
 }
@@ -68,8 +70,14 @@ impl Frame {
     ) -> Self {
         Self { w, h, sar, rgba: RgbaStorage::Shared(Box::new(rgba)) }
     }
+    /// Opaque external sources populate level zero of the current GL texture.
+    pub fn from_surface(w:i32, h:i32, sar:f64, upload:impl Fn(u32)->Result<(),String>+'static)->Self {
+        Self {w,h,sar,rgba:RgbaStorage::External(Box::new(upload))}
+    }
+    /// CPU pixel storage, empty for an opaque external texture.
     pub fn rgba(&self) -> &[u8] {
         match &self.rgba {
+            RgbaStorage::External(..) => &[],
             RgbaStorage::Owned(bytes) => bytes,
             RgbaStorage::Shared(source) => source.as_ref().as_ref(),
         }
@@ -218,6 +226,8 @@ impl Strike {
 struct Shared<'g> {
     font: PathBuf,
     programs: Programs<'g>,
+    cut_program: Option<crate::shaders::Program<'g>>,
+    context: &'g Offscreen,
     strikes: BTreeMap<i32, Strike>,
     source: Option<(Texture, Size)>,
     uploaded: Weak<Frame>,
@@ -231,6 +241,8 @@ impl<'g> Shared<'g> {
         Ok(Self {
             font: root.join("fonts/mono.ttf"),
             programs,
+            context: ctx,
+            cut_program: None,
             strikes: BTreeMap::new(),
             source: None,
             uploaded: Weak::new(),
@@ -266,17 +278,17 @@ impl<'g> Shared<'g> {
         let src = self.source.as_ref().unwrap().0 .0;
         unsafe {
             glBindTexture(TEX_2, src);
-            glTexSubImage2D(
-                TEX_2,
-                0,
-                0,
-                0,
-                size.w,
-                size.h,
-                RGBA,
-                BYTE,
-                frame.rgba().as_ptr().cast(),
-            );
+        }
+        if let RgbaStorage::External(upload) = &frame.rgba {
+            upload(src)?;
+        } else {
+            unsafe {
+                glTexSubImage2D(TEX_2, 0, 0, 0, size.w, size.h, RGBA, BYTE,
+                    frame.rgba().as_ptr().cast());
+            }
+        }
+        unsafe {
+            glBindTexture(TEX_2, src);
             glUseProgram(self.programs.premul.id());
             glBindImageTexture(0, src, 0, 0, 0, READ_WRITE, RGBA8);
             glDispatchCompute(
@@ -330,20 +342,79 @@ struct Level {
 }
 #[derive(Default)]
 struct Renderer {
+    samples: Option<Buffer>,
     picture: Option<Picture>,
     levels: BTreeMap<i32, Level>,
 }
 impl Renderer {
+    // The SSBO belongs to this renderer, independent of the shared upload
+    // texture and of any retiring scene or uncommitted selection.
+    fn surface_history(&mut self, gpu: &mut Shared<'_>, initialized: bool) -> Result<(), String> {
+        const STORAGE: u32 = 0x90d2;
+        const STORAGE_BARRIER: u32 = 0x2000;
+        if gpu.cut_program.is_none() {
+            gpu.cut_program = Some(crate::shaders::Program::surface_cut(gpu.context)?);
+        }
+        let program = gpu.cut_program.as_ref().unwrap();
+        if self.samples.is_none() {
+            let mut buf = Buffer(0);
+            unsafe {
+                glGenBuffers(1, &mut buf.0);
+                glBindBuffer(STORAGE, buf.0);
+                glBufferData(STORAGE, (1 + 32 * 18) * 4, ptr::null(), 0x88e8);
+                glBindBuffer(STORAGE, 0);
+            }
+            check("allocate GPU scene history")?;
+            self.samples = Some(buf);
+        }
+        unsafe {
+            glUseProgram(program.id());
+            glBindBufferBase(STORAGE, 0, self.samples.as_ref().unwrap().0);
+            glUniform1i(program.loc(c"initialized"), initialized as i32);
+            glUniform1i(program.loc(c"resetGrid"), 0);
+            glMemoryBarrier(STORAGE_BARRIER | TEX_FETCH | IMAGE_ACCESS);
+            glDispatchCompute(1, 1, 1);
+            glMemoryBarrier(STORAGE_BARRIER);
+            if initialized {
+                glUniform1i(program.loc(c"resetGrid"), 1);
+                for level in self.levels.values().filter(|l| l.cached) {
+                    glBindImageTexture(0, level.grid.cells, 0, 0, 0, READ_WRITE, RGBA32F);
+                    glDispatchCompute(1, 1, 1);
+                }
+                glMemoryBarrier(IMAGE_ACCESS | TEX_FETCH | STORAGE_BARRIER);
+                glBindImageTexture(0, 0, 0, 0, 0, READ_WRITE, RGBA32F);
+            }
+            glBindBufferBase(STORAGE, 0, 0);
+            glUseProgram(0);
+        }
+        check("GPU scene history")
+    }
+
     fn upload(&mut self, frame: Picture, gpu: &mut Shared<'_>) -> Result<(), String> {
-        frame.view().validate()?;
+        if matches!(frame.rgba,RgbaStorage::External(..)) {
+            if frame.w<=0 || frame.h<=0 || !frame.sar.is_finite() || frame.sar<=0. {
+                return Err("Invalid external source dimensions".into());
+            }
+        } else {
+            frame.view().validate()?;
+        }
         if self.picture.as_ref().is_some_and(|p| Rc::ptr_eq(p, &frame)) {
             return Ok(());
         }
         gpu.prepare(&frame)?;
         let cut = match &self.picture {
-            Some(p) => scene_cut(p.view(), frame.view())?,
-            None => true,
+            Some(p) if p.w==frame.w && p.h==frame.h && p.sar==frame.sar => {
+                match (&p.rgba,&frame.rgba) {
+                    (RgbaStorage::External(_),RgbaStorage::External(_)) => false,
+                    (RgbaStorage::External(_),_) | (_,RgbaStorage::External(_)) => true,
+                    _ => scene_cut(p.view(), frame.view())?,
+                }
+            }
+            _ => true,
         };
+        if matches!(frame.rgba,RgbaStorage::External(_)) {
+            self.surface_history(gpu,!cut)?;
+        }
         for l in self.levels.values_mut() {
             l.history = l.cached && !cut;
             l.cached = false;
@@ -936,6 +1007,42 @@ impl<'g> Scene<'g> {
 #[cfg(test)]
 mod dual_resource_tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires an isolated OpenGL 4.3 context"]
+    fn external_cut_clears_history_only_above_threshold() {
+        let ctx = Offscreen::new().unwrap();
+        let mut shared = Shared::new(&ctx, Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let mut renderer = Renderer::default();
+        let size = Size { w: 320, h: 200 };
+        // Odd source dimensions exercise integer sample placement as well.
+        for (value, clear) in [(60u8, false), (90, false), (121, true), (91, false)] {
+            let mut pixels = vec![value; 97 * 55 * 4];
+            for pixel in pixels.chunks_exact_mut(4) {
+                pixel[3] = 255;
+            }
+            let frame = Frame::from_surface(97, 55, 1., move |texture| {
+                unsafe {
+                    glBindTexture(TEX_2, texture);
+                    glTexSubImage2D(TEX_2, 0, 0, 0, 97, 55, RGBA, BYTE, pixels.as_ptr().cast());
+                }
+                check("test surface upload")
+            });
+            renderer.upload(Rc::new(frame), &mut shared).unwrap();
+            if let Some(level) = renderer.levels.get(&32) {
+                let grid = level.grid;
+                let mut cells = vec![0f32; (grid.cols * grid.rows * 4) as usize];
+                unsafe {
+                    glMemoryBarrier(TEX_UPDATE);
+                    glBindTexture(TEX_2, grid.cells);
+                    glGetTexImage(TEX_2, 0, RGBA, FLOAT, cells.as_mut_ptr().cast());
+                }
+                check("test grid after cut").unwrap();
+                assert_eq!(cells.iter().all(|&c| c == 0.), clear, "value {value}");
+            }
+            renderer.analyze(&mut shared, size, 32, &Settings::default()).unwrap();
+        }
+    }
 
     #[test]
     #[ignore = "requires an isolated OpenGL 4.3 context"]

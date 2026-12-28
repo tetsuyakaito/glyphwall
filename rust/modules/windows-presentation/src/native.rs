@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! x64 wallpaper surface adapter. WGL stays on the private renderer drawable;
-//! only the Explorer-owned child receives a bottom-up BGRA copy.
+//! x64 wallpaper surface adapter. The default path copies BGRA to the Explorer
+//! child. Direct presentation temporarily binds the private context to that child.
 use super::*;
+#[cfg(feature = "direct-wgl")]
+#[path = "direct.rs"]
+mod direct;
 use core::ffi::c_void;
 use glyphfall_win_shell::{discover, native::Win32, Shell};
 use std::{
@@ -211,9 +214,14 @@ unsafe extern "system" fn wnd_proc(w: H, msg: u32, a: usize, b: isize) -> isize 
     unsafe { DefWindowProcW(w, msg, a, b) }
 }
 
-/// A complete bottom-up GL_BGRA/GL_UNSIGNED_BYTE readback for the current frame.
-/// The callback may call the same WGL renderer's readback directly into the persistent DIB.
+/// A submission to the owned desktop child. Direct and fallback callbacks
+/// draw the same completed frame, without advancing playback twice.
 pub enum BgraFrame<'a> {
+    #[cfg(feature = "direct-wgl")]
+    Direct {
+        draw: &'a mut dyn FnMut() -> Result<(), String>,
+        fallback: &'a mut dyn FnMut(&mut [u8]) -> Result<(), String>,
+    },
     Bytes(&'a [u8]),
     Readback(&'a mut dyn FnMut(&mut [u8]) -> Result<(), String>),
 }
@@ -224,6 +232,10 @@ pub struct Native {
     shell: Shell,
     bitmap: Option<Bitmap>,
     pixels: Vec<u8>,
+    #[cfg(feature = "direct-wgl")]
+    direct: bool,
+    #[cfg(feature = "direct-wgl")]
+    disabled: bool,
     timer: H,
     module: H,
     _thread: PhantomData<Rc<()>>,
@@ -253,6 +265,10 @@ impl Native {
             shell: Shell::default(),
             bitmap: None,
             pixels: Vec::new(),
+            #[cfg(feature = "direct-wgl")]
+            direct: false,
+            #[cfg(feature = "direct-wgl")]
+            disabled: false,
             timer: ZERO,
             module,
             _thread: PhantomData,
@@ -345,6 +361,10 @@ impl Platform for Native {
         self.window = ZERO;
         self.inbox.current.set(ZERO);
         self.bitmap = None;
+        #[cfg(feature = "direct-wgl")]
+        {
+            self.direct = false;
+        }
         self.pixels = Vec::new();
     }
     fn detach(&mut self) -> bool {
@@ -416,13 +436,9 @@ impl Platform for Native {
         {
             return false;
         }
-        let Some((header, len)) = DibHeader::for_bgra(size) else {
+        let Some((header, _)) = DibHeader::for_bgra(size) else {
             return false;
         };
-        if self.pixels.try_reserve_exact(len).is_err() {
-            return false;
-        }
-        self.pixels.resize(len, 0);
         self.bitmap = Some(Bitmap {
             header,
             color: [0; 4],
@@ -430,11 +446,32 @@ impl Platform for Native {
         true
     }
     fn copy(&mut self, f: BgraFrame<'_>) -> Result<(), String> {
+        #[cfg(feature = "direct-wgl")]
+        let f = match f {
+            BgraFrame::Direct { draw, fallback } => {
+                if !self.disabled && self.owned() && direct::blit(self.window, draw)? {
+                    if !self.direct {
+                        eprintln!("Glyphfall direct WGL presentation");
+                    }
+                    self.direct = true;
+                    self.release_readback();
+                    return Ok(());
+                }
+                self.disabled = true;
+                self.direct = false;
+                BgraFrame::Readback(fallback)
+            }
+            other => {
+                self.direct = false;
+                other
+            }
+        };
         let bitmap = self.bitmap.as_ref().ok_or("Missing desktop bitmap")?;
         let (_, len) = DibHeader::for_bgra((bitmap.header.width, bitmap.header.height))
             .ok_or("Invalid desktop BGRA dimensions")?;
         if self.pixels.len() < len {
-            self.pixels.try_reserve_exact(len - self.pixels.len())
+            self.pixels
+                .try_reserve_exact(len - self.pixels.len())
                 .map_err(|_| "Cannot allocate desktop BGRA readback")?;
         }
         self.pixels.resize(len, 0);
@@ -444,6 +481,8 @@ impl Platform for Native {
                 Ok(())
             }
             BgraFrame::Bytes(_) => Err("Invalid desktop BGRA byte length".into()),
+            #[cfg(feature = "direct-wgl")]
+            BgraFrame::Direct { .. } => unreachable!(),
             BgraFrame::Readback(read) => read(&mut self.pixels),
         }
     }
@@ -451,10 +490,19 @@ impl Platform for Native {
         Err("Diagnostic window is not supported by this adapter".into())
     }
     fn publish(&mut self, (w, h): Size, diagnostic: bool) -> bool {
+        #[cfg(feature = "direct-wgl")]
+        if self.direct {
+            let ok = !diagnostic && self.owned() && direct::publish(self.window);
+            if !ok {
+                self.disabled = true;
+            }
+            return ok;
+        }
         let Some(ref bitmap) = self.bitmap else {
             return false;
         };
-        if diagnostic || !self.owned()
+        if diagnostic
+            || !self.owned()
             || DibHeader::for_bgra((w, h)).is_none_or(|(_, len)| self.pixels.len() != len)
         {
             return false;

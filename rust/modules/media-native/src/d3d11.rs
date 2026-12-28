@@ -93,3 +93,103 @@ pub fn verify(path: &Path, loops: usize) -> Result<usize, String> {
     }
     Ok(count)
 }
+
+// A cloned AVFrame owns the decoder surface and device until the last
+// queued picture or scene reference is dropped.
+extern "C" {
+    fn av_frame_clone(f: *const AvFrame) -> *mut AvFrame;
+    fn gf_gpu_matrix(n: *mut Native, f: *mut AvFrame) -> i32;
+    fn gf_bridge_new(f: *const AvFrame, matrix: i32) -> *mut c_void;
+    fn gf_bridge_free(b: *mut c_void);
+    fn gf_bridge_upload(b: *mut c_void, f: *const AvFrame, dest: u32) -> i32;
+}
+
+pub struct Texture {
+    frame: RawFrame,
+    matrix: i32,
+    pub size: (i32, i32),
+    pub sar: f64,
+}
+// SAFETY: the clone is immutable. FFmpeg buffer refs are atomic, and
+// immediate-context operations take FFmpeg's device lock. The GL bridge
+// itself never leaves the rendering thread.
+unsafe impl Send for Texture {}
+unsafe impl Sync for Texture {}
+
+struct Hardware(NativeSource);
+impl FrameSource for Hardware {
+    type Raw = RawFrame;
+    type Pixels = Texture;
+    fn timing(&self) -> StreamTiming {
+        self.0.timing()
+    }
+    fn timing_of(&self, f: &RawFrame) -> FrameTime {
+        self.0.timing_of(f)
+    }
+    fn read_frame(&mut self) -> Result<Option<RawFrame>, String> {
+        self.0.read_frame()
+    }
+    fn rewind(&mut self, t: i64) -> Result<(), String> {
+        self.0.rewind(t)
+    }
+    fn convert(&mut self, f: &RawFrame) -> Result<(Texture, usize), String> {
+        self.0.check_stop()?;
+        // All metadata is consumed before the borrowed frame is released.
+        let matrix = unsafe { gf_gpu_matrix(self.0.ptr(), f.ptr()) };
+        if matrix < 0 {
+            return Err("Unsupported hardware color or orientation".into());
+        }
+        let p = unsafe { gf_native_pixels(self.0.ptr(), f.ptr()) };
+        let frame = RawFrame(
+            NonNull::new(unsafe { av_frame_clone(f.ptr()) })
+                .ok_or("Cannot retain decoder surface")?,
+        );
+        Ok((
+            Texture {
+                frame,
+                matrix,
+                size: (p.width, p.height),
+                sar: p.sar,
+            },
+            p.width as usize * p.height as usize * 4,
+        ))
+    }
+}
+
+pub fn stream(path: &Path, start: f64) -> std::io::Result<Stream<Texture>> {
+    let owned = path.to_owned();
+    Stream::new(display_path(path), start, move |stop| {
+        NativeSource::open_backend(&owned, &owned, stop, true).map(Hardware)
+    })
+}
+
+pub struct Bridge {
+    handle: NonNull<c_void>,
+    key: ((i32, i32), i32),
+}
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        unsafe { gf_bridge_free(self.handle.as_ptr()) }
+    }
+}
+impl Bridge {
+    pub fn new(tex: &Texture) -> Result<Self, String> {
+        let handle = NonNull::new(unsafe { gf_bridge_new(tex.frame.ptr(), tex.matrix) })
+            .ok_or("D3D11/WGL texture sharing unavailable")?;
+        Ok(Self {
+            handle,
+            key: (tex.size, tex.matrix),
+        })
+    }
+    pub fn upload(&mut self, tex: &Texture, dest: u32) -> Result<(), String> {
+        if self.key != (tex.size, tex.matrix) {
+            *self = Self::new(tex)?;
+        }
+        // The shim checks the current GL context, device and dimensions.
+        let code = unsafe { gf_bridge_upload(self.handle.as_ptr(), tex.frame.ptr(), dest) };
+        if code != 0 {
+            return Err(format!("D3D11/WGL transfer failed ({code})"));
+        }
+        Ok(())
+    }
+}

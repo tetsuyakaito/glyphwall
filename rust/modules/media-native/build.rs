@@ -21,7 +21,10 @@ fn main(){
     let mut cc=Command::new(override_tool("CC",&target,cc_name));
     cc.args(["-O2","-std=c11","-Wall","-Wextra"]);
     if win && env::var_os("CARGO_FEATURE_EXPERIMENTAL_D3D11").is_some() {
-        cc.arg("-DGF_D3D11");
+        cc.args(["-DGF_D3D11", "-DCOBJMACROS"]);
+        println!("cargo:rerun-if-changed=c/bridge.inc");
+        println!("cargo:rustc-link-lib=opengl32");
+        println!("cargo:rustc-link-lib=d3dcompiler_47");
         println!("cargo:rerun-if-changed=c/d3d11.inc");
     }
     if !win{cc.args(["-D_GNU_SOURCE","-fPIC"]);}

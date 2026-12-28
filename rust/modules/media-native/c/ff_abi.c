@@ -248,3 +248,6 @@ int gf_native_convert(Native* n,const AVFrame* f,uint8_t* out,const char** step)
     return sws_scale(n->sws,(const uint8_t*const*)f->data,f->linesize,0,f->height,dst,stride)==f->height?0:AVERROR_INVALIDDATA;
 }
 int gf_native_padding(void){return AV_INPUT_BUFFER_PADDING_SIZE;}
+#ifdef GF_D3D11
+#include "bridge.inc"
+#endif

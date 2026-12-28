@@ -94,3 +94,41 @@ Saved startup requests use the same deferred media preparation as every
 other selection, but draw the first frame without replaying a transition.
 The chosen effect remains in the effective wallpaper settings. State files
 are handled by the separate Windows daemon only.
+## Opt-in Windows GPU paths
+
+The default Windows daemon uses the software decoder and a BGRA desktop copy.
+Two build options on the Windows CLI allow separate tests of presentation and
+decoding. Set the corresponding environment variables on the daemon process
+before startup. Changing the caller's environment cannot affect a running daemon.
+
+| Cargo feature | Process environment | Behavior |
+| --- | --- | --- |
+| direct-wgl | GLYPHFALL_DIRECT=1 | Use the scene framebuffer and swap the existing Explorer child directly. |
+| experimental-d3d11 | GLYPHFALL_D3D11=1 | Try a hardware NV12 stream for MP4. Includes direct-wgl support, activated separately. |
+
+Direct presentation binds the renderer's pixel format on the owned child and
+restores the private drawable after each blit. Binding failure disables direct
+presentation and uses the BGRA callback. A failed swap follows the existing
+surface retry path with direct presentation disabled. Existing shell validation,
+stacking and input rules still apply.
+
+The optional D3D11VA path needs a compatible hardware decoder and WGL interop
+on the same GPU. It selects supported progressive limited-range H.264 sources
+with no display transform. It uses a device-local NV12 copy, compute conversion,
+WGL texture sharing and a device-local RGBA copy into the shared mipmap chain.
+The renderer compares its scene history on the GPU. This removes CPU frame
+transfers during supported playback. GPU copies and the decoder pool still
+consume memory. Unsupported inputs or bridge initialization failures return to
+software. An upload failure flags the stream for software reopening at the next
+frame request. Hardware decoding increased memory in the initial Windows trial.
+Keep it experimental.
+
+For the hardware regression set GLYPHFALL_FIXTURES to the absolute examples/media
+directory and run from the repository root with the normal Windows build SDK.
+
+    cargo test --release --locked --manifest-path rust/modules/windows-engine/Cargo.toml --features experimental-d3d11 --lib compare_fall_grids_loop_and_device_fallback -- --ignored
+    cargo test --release --locked --manifest-path rust/modules/offscreen/Cargo.toml --lib external_cut -- --ignored
+    cargo test --release --locked --manifest-path rust/modules/windows-presentation/Cargo.toml --features direct-wgl --lib
+
+These checks use private contexts. They do not attach to Explorer. Keep live
+desktop tests isolated and separately authorized.

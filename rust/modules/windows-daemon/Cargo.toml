@@ -19,3 +19,5 @@ windows-sys = {version="=0.61.2",features=["Win32_Foundation","Win32_Security","
 
 [features]
 windows-test-home = ["glyphfall-wire/windows-test-home"]
+direct-wgl = ["glyphfall-win-present/direct-wgl"]
+experimental-d3d11 = ["glyphfall-primary-engine/experimental-d3d11", "direct-wgl"]

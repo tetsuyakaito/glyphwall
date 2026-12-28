@@ -1,0 +1,42 @@
+#version 430 core
+// Opaque video only. One workgroup owns the entire 32x18 scene-cut lattice.
+layout(local_size_x=256) in;
+layout(binding=0) uniform sampler2D source;
+layout(binding=0,rgba32f) writeonly uniform image2D grid;
+layout(std430,binding=0) buffer History { uint cut; uint previous[576]; };
+uniform bool resetGrid;
+uniform bool initialized;
+shared uint delta[256];
+
+void main() {
+    uint lane = gl_LocalInvocationID.x;
+    if (resetGrid) {
+        // analyze.comp ignores previous codes <= 32. Clear only on a cut.
+        if (cut != 0u) {
+            ivec2 size = imageSize(grid);
+            for (int n=int(lane); n<size.x*size.y; n+=256)
+                imageStore(grid, ivec2(n%size.x,n/size.x), vec4(0));
+        }
+        return;
+    }
+    uint sum = 0u;
+    for (uint n=lane; n<576u; n+=256u) {
+        ivec2 q = ivec2(n%32u,n/32u);
+        ivec2 p = ((2*q+1)*textureSize(source,0))/ivec2(64,36);
+        vec4 pixel = texelFetch(source,p,0);
+        if (initialized) {
+            ivec3 before = ivec3(round(unpackUnorm4x8(previous[n]).rgb*255.0));
+            ivec3 diff = abs(ivec3(round(pixel.rgb*255.0))-before);
+            sum += uint(diff.r+diff.g+diff.b);
+        }
+        previous[n] = packUnorm4x8(pixel);
+    }
+    delta[lane]=sum;
+    barrier();
+    for (uint n=128u; n>0u; n>>=1u) {
+        if (lane<n) delta[lane]+=delta[lane+n];
+        barrier();
+    }
+    // Opaque alpha cancels out of both sides of the CPU threshold.
+    if (lane==0u) cut = uint(!initialized || delta[0] > 576u*3u*30u);
+}
