@@ -9,14 +9,15 @@ type Trace=Rc<RefCell<Vec<String>>>;
 struct Mock { trace:Trace,fail:&'static str }
 impl Mock { fn record(&self,s:String){self.trace.borrow_mut().push(s);} }
 impl Backend for Mock {
-    type Decoder=String;
-    type Frame=(String,f64);
+    type Decoder=Rc<String>;
+    type Frame=(Rc<String>,f64);
     fn open_decoder(&mut self,p:&Path)->Result<Self::Decoder>{
         let p=p.to_string_lossy().into_owned();self.record(format!("open {p}"));
         if self.fail=="open" {return Err(CliError::Runtime("open failure".into()))}
-        Ok(p)
+        Ok(Rc::new(p))
     }
     fn at(&mut self,d:&mut Self::Decoder,time:f64)->Result<Self::Frame>{
+        assert_eq!(Rc::strong_count(d), 1, "capture retained a frame between decoder requests");
         self.record(format!("at {d} {time}"));
         if self.fail=="at" {return Err(CliError::Runtime("decode failure".into()))}
         Ok((d.clone(),time))
@@ -24,7 +25,7 @@ impl Backend for Mock {
     fn presentation_seconds(f:&Self::Frame)->f64{f.1}
     fn handoff(&mut self,f:&Self::Frame,s:Settings)->Result<()>{
         self.record(format!("handoff {} {:?} {} {}",f.0,s.effect,s.cols,s.mono));
-        if f.0=="previous" {assert_eq!(s.effect,Effect::None)}
+        if f.0.as_str()=="previous" {assert_eq!(s.effect,Effect::None)}
         Ok(())
     }
     fn draw(&mut self,f:&Self::Frame,t:f64)->Result<()>{

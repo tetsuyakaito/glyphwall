@@ -790,7 +790,12 @@ impl<'g> Scene<'g> {
             )?;
         }
         check("prepare")?;
-        let spare = if self.active.is_some() && self.last.cells != 0 && self.state.t < 2.7 {
+        // A second interruption can recycle the previous snapshot, but
+        // only once commit has validated the ticket. Preparation may fail
+        // or be abandoned, and must leave the visible transition intact.
+        let spare = if self.active.is_some() && self.last.cells != 0
+            && self.state.t < 2.7 && self.frozen.is_none()
+        {
             Some(Target::new(self.size)?)
         } else {
             None
@@ -822,7 +827,8 @@ impl<'g> Scene<'g> {
                     retiring.picture = None;
                 }
             } else {
-                let new = spare.expect("validated scene revision has a spare target");
+                let new = spare.or_else(|| self.frozen.take())
+                    .expect("validated scene revision has a spare or frozen target");
                 self.retiring = None;
                 self.old = Grid::empty();
                 self.frozen = Some(mem::replace(&mut self.front, new));
@@ -930,6 +936,56 @@ impl<'g> Scene<'g> {
 #[cfg(test)]
 mod dual_resource_tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires an isolated OpenGL 4.3 context"]
+    fn interrupted_switches_reuse_only_retired_targets() {
+        let ctx = Offscreen::new().unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let size = Size { w: 320, h: 200 };
+        let pool = ScenePool::new(&ctx, root);
+        let mut scene = Scene::new_with_pool(&pool, size).unwrap();
+        let mut reference = Scene::new_with_pool(&pool, size).unwrap();
+        let mut allocations = 0;
+        for n in 0..32 {
+            let rgba = (0..320 * 200 * 4)
+                .map(|i| if i % 4 == 3 { 255 } else { (i / 4 + n * 43) as u8 })
+                .collect();
+            let pic = Rc::new(Frame::from_owned(320, 200, 1., rgba));
+            let s = Settings {
+                effect: if n % 2 == 0 { Effect::Fall } else { Effect::Wipe },
+                rtl: n % 4 == 1, ..Settings::default()
+            };
+            let old = scene.front.tex.0;
+            let reusable = scene.frozen.as_ref().map(|t| t.tex.0);
+            let ticket = scene.prepare(pic.clone(), s.clone()).unwrap();
+            allocations += usize::from(ticket.spare.is_some());
+            let stale = scene.prepare(pic.clone(), s.clone()).unwrap();
+            let mut control = reference.prepare(pic.clone(), s).unwrap();
+            // Keep the original fresh-allocation path as a pixel oracle.
+            if reference.frozen.is_some() {
+                control.spare = Some(Target::new(size).unwrap());
+            }
+            scene.commit(ticket).unwrap();
+            assert!(scene.commit(stale).is_err());
+            reference.commit(control).unwrap();
+            if let Some(id) = reusable {
+                assert_eq!(scene.front.tex.0, id);
+                assert_eq!(scene.frozen.as_ref().unwrap().tex.0, old);
+            }
+            for t in [0., 0.001, 0.6] {
+                scene.draw(pic.clone(), t).unwrap();
+                reference.draw(pic.clone(), t).unwrap();
+                assert!(scene.rgba_readback(false).unwrap() == reference.rgba_readback(false).unwrap(),
+                        "interrupted frame changed at switch {n}, t={t}");
+            }
+        }
+        assert_eq!(allocations, 1);
+        let pic = scene.active.as_ref().unwrap().picture.clone().unwrap();
+        scene.draw(pic, 6.).unwrap();
+        assert!(scene.frozen.is_none());
+        assert!(scene.retiring.is_none());
+    }
 
     #[test]
     #[ignore = "requires an isolated OpenGL 4.3 context"]

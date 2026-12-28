@@ -436,6 +436,47 @@ mod checks {
     }
 
     #[test]
+    fn worker_bounds_frames_across_loops_and_joins_on_switch() {
+        // Count native frame references separately from the RGBA queue.
+        struct Tracked(Fixture, Arc<()>);
+        impl FrameSource for Tracked {
+            type Raw = (usize, Arc<()>);
+            type Pixels = usize;
+            fn timing(&self) -> StreamTiming { self.0.timing() }
+            fn timing_of(&self, f: &Self::Raw) -> FrameTime { self.0.timing_of(&f.0) }
+            fn read_frame(&mut self) -> Result<Option<Self::Raw>, String> {
+                Ok(self.0.read_frame()?.map(|n| (n, self.1.clone())))
+            }
+            fn rewind(&mut self, t: i64) -> Result<(), String> { self.0.rewind(t) }
+            fn convert(&mut self, f: &Self::Raw) -> Result<(usize, usize), String> {
+                self.0.convert(&f.0)
+            }
+        }
+        let live = Arc::new(());
+        for bytes in [PAIR_ONLY_BYTES, 960 * 540 * 4].repeat(4) {
+            let raw = live.clone();
+            let stream = Stream::new("switch".into(), 0., move |_| {
+                Ok(Tracked(fixture(5, bytes, Arc::default()), raw))
+            }).unwrap();
+            let limit = if bytes == PAIR_ONLY_BYTES { 2 } else { 4 };
+            for i in 0..65 {
+                let time = f64::from(i) / 10.;
+                delayed_condition(|| stream.at(time).is_some_and(|p| p.pixels == i as usize % 5));
+                delayed_condition(|| stream.state.0.lock().unwrap().frames.len() == limit);
+                let q = stream.state.0.lock().unwrap();
+                let pending = usize::from(q.frames.back().unwrap().picture.pixels != 4);
+                drop(q);
+                // Test + source + at most the current frame and lookahead.
+                assert!(Arc::strong_count(&live) <= 3 + pending);
+            }
+            let last = Arc::downgrade(&stream.at(6.4).unwrap());
+            drop(stream);
+            assert!(last.upgrade().is_none());
+            assert_eq!(Arc::strong_count(&live), 1);
+        }
+    }
+
+    #[test]
     fn still_and_failed_open() {
         let stats=Arc::new(Counters::default());
         let stream=Stream::new("still.png".into(),20.,move |_|Ok(fixture(1,4,stats))).unwrap();

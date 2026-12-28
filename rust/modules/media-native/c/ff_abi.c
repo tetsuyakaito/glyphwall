@@ -147,6 +147,19 @@ int gf_native_open(Native** out,const NativePathUnit* path,int(*stop)(void*),voi
     if((r=avcodec_parameters_to_context(n->codec,n->stream->codecpar))<0)return r;
     n->codec->pkt_timebase=n->stream->time_base;
     n->codec->thread_count=2;
+#ifdef _WIN32
+    /* Avoid an extra in-flight decoded picture for ordinary HD/QHD AVC.
+       Single-slice streams can decode serially here. Keep frame parallelism
+       for higher rates, larger frames and unknown or costlier formats. */
+    if(decoder->id==AV_CODEC_ID_H264 && (decoder->capabilities&AV_CODEC_CAP_SLICE_THREADS)
+       && n->codec->pix_fmt==AV_PIX_FMT_YUV420P
+       && n->codec->width>=1920 && n->codec->width<=2560
+       && n->codec->height>=1080 && n->codec->height<=1440){
+        AVRational rate=av_guess_frame_rate(n->fmt,n->stream,NULL);
+        if(rate.num>0 && rate.den>0 && rate.num<=30LL*rate.den)
+            n->codec->thread_type=FF_THREAD_SLICE;
+    }
+#endif
     n->codec->max_pixels=4096LL*8192;
     n->codec->err_recognition=AV_EF_EXPLODE|AV_EF_CRCCHECK;
     *step="Open video decoder";

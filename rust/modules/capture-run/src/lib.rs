@@ -99,6 +99,9 @@ pub fn capture_to<B: Backend>(
     let mut decoder = backend.open_decoder(Path::new(&plan.incoming_path))?;
     let first = backend.at(&mut decoder, 0.0)?;
     backend.handoff(&first, plan.settings)?;
+    // The scene and decoder own what they need. Do not pin the first
+    // video's RGBA allocation for the rest of the capture.
+    drop(first);
     backend.finish();
 
     let mut costs = Vec::with_capacity(plan.times.len());

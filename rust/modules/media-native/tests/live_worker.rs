@@ -103,12 +103,23 @@ fn sync_still_releases_native_input_while_pixels_remain_live() {
 #[ignore = "set GLYPHFALL_HD_FIXTURE to the 1080p motion test video"]
 fn hd_worker_matches_inline_across_loops() {
     let movie = PathBuf::from(std::env::var_os("GLYPHFALL_HD_FIXTURE").unwrap());
+    check_worker(movie, (1920, 1080), 210);
+}
+
+#[test]
+#[ignore = "set GLYPHFALL_QHD_FIXTURE to an 8-second 1440p30 H.264 video"]
+fn qhd_worker_matches_inline_across_loop() {
+    let movie = PathBuf::from(std::env::var_os("GLYPHFALL_QHD_FIXTURE").unwrap());
+    check_worker(movie, (2560, 1440), 245);
+}
+
+fn check_worker(movie: PathBuf, size: (usize, usize), frames: usize) {
     let mut sync = open(&movie).unwrap();
     let worker = stream(&movie, 0.).unwrap();
-    for index in 0..210 {
+    for index in 0..frames {
         let time = index as f64 / 30.;
         let expected = sync.at(time).unwrap();
-        assert_eq!((expected.pixels.width, expected.pixels.height), (1920, 1080));
+        assert_eq!((expected.pixels.width, expected.pixels.height), size);
         let actual = wait(|| {
             assert!(worker.error().is_empty());
             worker.at(time).filter(|p| p.pts == expected.pts)
